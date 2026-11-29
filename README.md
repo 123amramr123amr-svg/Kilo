@@ -203,4 +203,11 @@ speed/connection fixes, and [`docs/PHASE7.md`](docs/PHASE7.md) for the real erro
 the rebuilt composer, and the comparison with claude-code / OpenMinis / ai-manus.
 [`docs/PHASE8.md`](docs/PHASE8.md) covers the ten tools, the skills (and why custom commands
 are *not* built), the token counters and the document pipeline — with the limits stated.
-The design page from phase 6 lives at [`design/aura-preview.html`](design/aura-preview.html).
+[`docs/CLAUDE-CODE-STUDY.md`](docs/CLAUDE-CODE-STUDY.md) is the deep study of Claude Code
+(official docs, the CHANGELOG, the skills/plugins repos, popular issues and community
+reviews) with the comparison table and the priority list it produced.
+[`docs/PHASE11.md`](docs/PHASE11.md) implements the three items at the top of that list:
+the agent now **proposes a diff and waits for you** before touching a file, every write
+is **undoable from the chat**, and `AURA.md` gives it a **memory that survives a new
+conversation**. The design page from phase 6 lives at
+[`design/aura-preview.html`](design/aura-preview.html).

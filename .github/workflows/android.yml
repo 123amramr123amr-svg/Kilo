@@ -100,7 +100,16 @@ jobs:
                   and "daemon process output" not in l
               ]
               if picked:
-                  failures.append(f"=== {name} ===\n" + "\n".join(picked[:120]))
+                  # The matched line alone ("What went wrong:") is useless; the
+                  # cause is in the lines right after it, and in the tail when
+                  # Gradle never reaches the compiler.
+                  tail = [l for l in lines[-80:] if l.strip()]
+                  failures.append(
+                      f"=== {name} ===\n"
+                      + "\n".join(picked[:120])
+                      + "\n--- log tail ---\n"
+                      + "\n".join(tail)
+                  )
 
           # 2. Failing unit tests from the JUnit XML results.
           for path in glob.glob("app/build/test-results/testDebugUnitTest/*.xml"):

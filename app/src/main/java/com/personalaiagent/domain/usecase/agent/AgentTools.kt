@@ -676,7 +676,8 @@ class AgentToolExecutor @Inject constructor(
     private suspend fun rememberNote(args: JsonObject): Outcome<String> {
         val note = argumentString(args, "note").trim()
         if (note.isBlank()) return Outcome.Failure(AppError.InvalidInput("empty_note"))
-        val before = projectMemory.read()
+        // `null` means the file is new, so undoing the note deletes it.
+        val before = if (projectMemory.exists()) projectMemory.read() else null
         return when (val saved = projectMemory.append(note)) {
             is Outcome.Failure -> saved
             is Outcome.Success -> {

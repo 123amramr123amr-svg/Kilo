@@ -26,6 +26,9 @@ class ProjectMemory @Inject constructor(
         return file.content.trim()
     }
 
+    /** Whether the rules file is there at all — an empty file is not a new one. */
+    suspend fun exists(): Boolean = workspace.read(FILE_NAME, 1) is Outcome.Success
+
     /** What the model sees: capped, and labelled so it knows where it came from. */
     suspend fun promptBlock(): String {
         val text = read()

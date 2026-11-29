@@ -132,10 +132,17 @@ jobs:
               text = text.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
               print(f"::{level} title={title}::{text}")
 
+          # GitHub cuts an annotation at 4096 characters, so the failing tests
+          # get their own, short annotation instead of being buried after the
+          # Gradle stack trace.
+          tests_only = [f for f in failures if f.startswith("TEST FAILED")]
+          build_only = [f for f in failures if not f.startswith("TEST FAILED")]
           if passed or failed:
               emit("notice", "Unit tests", f"{passed} passed, {failed} failed")
-          if failures:
-              emit("error", "Build or test failure", "\n\n".join(failures)[:60000])
+          if tests_only:
+              emit("error", "Failing tests", "\n\n".join(tests_only)[:3800])
+          if build_only:
+              emit("error", "Build failure", "\n\n".join(build_only)[:3800])
           PY
 
       - name: Fail the job when the build failed

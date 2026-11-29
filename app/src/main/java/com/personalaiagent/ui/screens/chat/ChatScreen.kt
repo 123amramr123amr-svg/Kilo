@@ -64,6 +64,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Workspaces
 import androidx.compose.material3.AlertDialog
@@ -128,6 +129,9 @@ import com.personalaiagent.ui.theme.BrandSuccess
 import com.personalaiagent.ui.theme.BrandWarning
 import com.personalaiagent.ui.theme.LocalBrand
 import com.personalaiagent.ui.util.appErrorText
+import com.personalaiagent.domain.usecase.agent.Checkpoint
+import com.personalaiagent.domain.usecase.agent.DiffLine
+import com.personalaiagent.domain.usecase.agent.PendingChange
 import com.personalaiagent.domain.usecase.agent.PendingQuestion
 import com.personalaiagent.domain.usecase.agent.ToolActivityUi
 import com.personalaiagent.domain.model.AiModel
@@ -200,6 +204,14 @@ fun ChatScreen(
                     Icon(
                         Icons.Rounded.History,
                         contentDescription = stringResource(R.string.chat_open_history),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // Undo history: every write the agent made, restorable in one tap.
+                IconButton(onClick = viewModel::openChanges) {
+                    Icon(
+                        Icons.Rounded.Undo,
+                        contentDescription = stringResource(R.string.changes_title),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -459,6 +471,25 @@ fun ChatScreen(
             question = question,
             onAnswer = viewModel::answerQuestion,
             onDismiss = viewModel::dismissQuestion,
+        )
+    }
+
+    // The write gate: the run is suspended until this is answered.
+    state.pendingChange?.let { change ->
+        ChangeApprovalDialog(
+            change = change,
+            onApprove = viewModel::approveChange,
+            onReject = viewModel::rejectChange,
+            onAlways = viewModel::approveAllChanges,
+        )
+    }
+
+    if (state.checkpointsOpen) {
+        CheckpointsDialog(
+            checkpoints = state.checkpoints,
+            onRestore = viewModel::restoreCheckpoint,
+            onClear = viewModel::clearCheckpoints,
+            onDismiss = viewModel::closeChanges,
         )
     }
 
@@ -870,6 +901,7 @@ private fun toolLabel(toolName: String): String = stringResource(
         "diagnostics" -> R.string.tool_diagnostics
         "question" -> R.string.tool_question
         "skill" -> R.string.tool_skill
+        "remember" -> R.string.tool_remember
         else -> R.string.tool_generic
     },
 )
@@ -1616,5 +1648,162 @@ private fun ReviewDialog(
         },
         containerColor = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,
+    )
+}
+
+/**
+ * A write the model wants to make, shown as the exact lines that would change.
+ * The run is suspended while this is on screen: nothing is written until Apply.
+ */
+@Composable
+private fun ChangeApprovalDialog(
+    change: PendingChange,
+    onApprove: () -> Unit,
+    onReject: () -> Unit,
+    onAlways: () -> Unit,
+) {
+    val diff = change.diff
+    AlertDialog(
+        onDismissRequest = onReject,
+        title = {
+            Column {
+                Text(stringResource(R.string.change_title), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = change.path,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        },
+        text = {
+            Column {
+                Text(
+                    text = when {
+                        diff.deleted -> stringResource(R.string.change_delete, change.path)
+                        diff.created -> stringResource(R.string.change_new_file)
+                        else -> stringResource(R.string.change_summary, diff.added, diff.removed)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                if (diff.lines.isEmpty()) {
+                    Text(stringResource(R.string.change_no_diff), style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        LazyColumn(modifier = Modifier.heightIn(max = 280.dp).padding(8.dp)) {
+                            items(diff.lines.size) { index ->
+                                val line = diff.lines[index]
+                                val colour = when (line.kind) {
+                                    DiffLine.Kind.ADDED -> BrandSuccess
+                                    DiffLine.Kind.REMOVED -> MaterialTheme.colorScheme.error
+                                    DiffLine.Kind.CONTEXT -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                                val prefix = when (line.kind) {
+                                    DiffLine.Kind.ADDED -> "+ "
+                                    DiffLine.Kind.REMOVED -> "- "
+                                    DiffLine.Kind.CONTEXT -> "  "
+                                }
+                                Text(
+                                    text = prefix + line.text,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    color = colour,
+                                    maxLines = 3,
+                                )
+                            }
+                            if (diff.truncated) {
+                                item {
+                                    Text(
+                                        text = stringResource(R.string.change_truncated),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onApprove) { Text(stringResource(R.string.change_approve)) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onAlways) {
+                    Text(
+                        stringResource(R.string.change_always),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                TextButton(onClick = onReject) { Text(stringResource(R.string.change_reject)) }
+            }
+        },
+    )
+}
+
+/** The undo log: what changed, when, and a one-tap restore per entry. */
+@Composable
+private fun CheckpointsDialog(
+    checkpoints: List<Checkpoint>,
+    onRestore: (String) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.changes_title)) },
+        text = {
+            if (checkpoints.isEmpty()) {
+                Text(stringResource(R.string.changes_empty), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                LazyColumn(modifier = Modifier.heightIn(max = 340.dp)) {
+                    items(checkpoints.size) { index ->
+                        val entry = checkpoints[index]
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.path,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = when {
+                                        !entry.restorable -> stringResource(R.string.change_not_restorable)
+                                        !entry.existed -> stringResource(R.string.change_new_file)
+                                        entry.added + entry.removed > 0 ->
+                                            stringResource(R.string.change_summary, entry.added, entry.removed)
+                                        else -> entry.tool
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = { onRestore(entry.id) }, enabled = entry.restorable) {
+                                Text(stringResource(R.string.change_restore))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+        },
+        dismissButton = {
+            if (checkpoints.isNotEmpty()) {
+                TextButton(onClick = onClear) { Text(stringResource(R.string.changes_clear)) }
+            }
+        },
     )
 }

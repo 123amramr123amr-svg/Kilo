@@ -52,6 +52,7 @@ object AgentToolCatalog {
     const val DIAGNOSTICS = "diagnostics"
     const val QUESTION = "question"
     const val SKILL = "skill"
+    const val REMEMBER = "remember"
 
     val tools: List<AgentTool> = listOf(
         AgentTool(
@@ -259,6 +260,19 @@ object AgentToolCatalog {
                 }}
             """.trimIndent(),
         ),
+
+        AgentTool(
+            name = REMEMBER,
+            description = "Save a durable rule or preference into AURA.md in the workspace, so " +
+                "every future conversation follows it. Use it when the user states a lasting " +
+                "preference (language, naming, a folder that must not be touched), not for " +
+                "one-off facts about the current task.",
+            parametersJson = """
+                {"type":"object","properties":{
+                  "note":{"type":"string","description":"One short rule, in the user's own words"}
+                },"required":["note"]}
+            """.trimIndent(),
+        ),
         AgentTool(
             name = DELETE_PATH,
             description = "Delete a file or an empty folder from the workspace. " +
@@ -296,6 +310,7 @@ object AgentToolCatalog {
         - generate_image: draw a picture with an image model and save it in the workspace.
         - question: ask the user and wait for the answer when a decision is missing.
         - skill: load the instructions of one of the installed skills when it fits.
+        - remember: save a lasting rule into AURA.md; the rules there are already in your context.
         You can open apps and links, but you cannot tap inside another app's screens.
     """.trimIndent() + if (skills.isEmpty()) {
         ""
@@ -321,6 +336,9 @@ class AgentToolExecutor @Inject constructor(
     private val search: WorkspaceSearch,
     private val questions: QuestionBroker,
     private val settings: SettingsRepository,
+    private val changes: ChangeBroker,
+    private val checkpoints: CheckpointStore,
+    private val projectMemory: ProjectMemory,
 ) {
 
     /** Executes one tool call and returns a compact, model-friendly result. */
@@ -367,6 +385,7 @@ class AgentToolExecutor @Inject constructor(
             AgentToolCatalog.DIAGNOSTICS -> withPath(argumentString(args, "path")) { diagnosticsOf(it) }
             AgentToolCatalog.QUESTION -> askUser(args)
             AgentToolCatalog.SKILL -> loadSkill(args)
+            AgentToolCatalog.REMEMBER -> rememberNote(args)
             AgentToolCatalog.LIST_APPS -> listApps()
             AgentToolCatalog.OPEN_APP -> device.openApp(argumentString(args, "app"))
             AgentToolCatalog.WEB_SEARCH -> device.webSearch(argumentString(args, "query"))
@@ -435,15 +454,31 @@ class AgentToolExecutor @Inject constructor(
             }
         }
 
-    private suspend fun writeFile(path: String, content: String, append: Boolean): Outcome<String> =
-        when (val result = workspace.write(path, content, append)) {
+    private suspend fun writeFile(path: String, content: String, append: Boolean): Outcome<String> {
+        val before = (workspace.read(path, AppConstants.MAX_EDITOR_BYTES) as? Outcome.Success)
+            ?.value?.content
+        val next = if (append) (before ?: "") + content else content
+        val tool = if (append) AgentToolCatalog.APPEND_FILE else AgentToolCatalog.WRITE_FILE
+        if (!changes.request(tool, path, before, next)) return rejected(path)
+        return when (val result = workspace.write(path, content, append)) {
             is Outcome.Failure -> result
-            is Outcome.Success ->
+            is Outcome.Success -> {
+                checkpoints.record(tool, path, before, next)
                 Outcome.Success(
                     (if (append) "Appended to " else "Wrote ") + result.value.path +
                         " (${result.value.size} bytes).",
                 )
+            }
         }
+    }
+
+    /** The model must know the write was refused, not that it succeeded. */
+    private suspend fun rejected(path: String): Outcome<String> = Outcome.Failure(
+        AppError.Unknown(
+            "The user rejected this change to \"$path\" — the file was NOT modified. " +
+                "Do not retry the same edit; ask what to change instead.",
+        ),
+    )
 
     private suspend fun createFolder(path: String): Outcome<String> =
         when (val result = workspace.createFolder(path)) {
@@ -451,11 +486,18 @@ class AgentToolExecutor @Inject constructor(
             is Outcome.Success -> Outcome.Success("Created folder ${result.value.path}.")
         }
 
-    private suspend fun deletePath(path: String): Outcome<String> =
-        when (val result = workspace.delete(path)) {
+    private suspend fun deletePath(path: String): Outcome<String> {
+        val before = (workspace.read(path, AppConstants.MAX_EDITOR_BYTES) as? Outcome.Success)
+            ?.value?.content
+        if (!changes.request(AgentToolCatalog.DELETE_PATH, path, before, null)) return rejected(path)
+        return when (val result = workspace.delete(path)) {
             is Outcome.Failure -> result
-            is Outcome.Success -> Outcome.Success("Deleted $path.")
+            is Outcome.Success -> {
+                checkpoints.record(AgentToolCatalog.DELETE_PATH, path, before, null)
+                Outcome.Success("Deleted $path.")
+            }
         }
+    }
 
     // ---------------------------------------------------------- code tools
 
@@ -515,10 +557,13 @@ class AgentToolExecutor @Inject constructor(
         } else {
             file.content.replaceFirst(oldString, newString)
         }
+        if (!changes.request(AgentToolCatalog.EDIT, path, file.content, updated)) return rejected(path)
         return when (val written = workspace.write(path, updated)) {
             is Outcome.Failure -> written
-            is Outcome.Success ->
+            is Outcome.Success -> {
+                checkpoints.record(AgentToolCatalog.EDIT, path, file.content, updated)
                 Outcome.Success("Edited ${written.value.path}: $occurrences replacement(s), ${updated.length} chars now.")
+            }
         }
     }
 
@@ -542,10 +587,13 @@ class AgentToolExecutor @Inject constructor(
                 else -> content = content.replaceFirst(oldString, newString)
             }
         }
+        if (!changes.request(AgentToolCatalog.PATCH, path, file.content, content)) return rejected(path)
         return when (val written = workspace.write(path, content)) {
             is Outcome.Failure -> written
-            is Outcome.Success ->
+            is Outcome.Success -> {
+                checkpoints.record(AgentToolCatalog.PATCH, path, file.content, content)
                 Outcome.Success("Patched ${written.value.path}: ${edits.size} edit(s), ${content.length} chars now.")
+            }
         }
     }
 
@@ -623,6 +671,28 @@ class AgentToolExecutor @Inject constructor(
                 Diagnostics.check(path, result.value.content).render(),
             )
         }
+
+    /** `remember`: append a lasting rule to AURA.md. */
+    private suspend fun rememberNote(args: JsonObject): Outcome<String> {
+        val note = argumentString(args, "note").trim()
+        if (note.isBlank()) return Outcome.Failure(AppError.InvalidInput("empty_note"))
+        val before = projectMemory.read()
+        return when (val saved = projectMemory.append(note)) {
+            is Outcome.Failure -> saved
+            is Outcome.Success -> {
+                // Rules are text in the workspace, so they belong in the undo log too.
+                checkpoints.record(
+                    AgentToolCatalog.REMEMBER,
+                    ProjectMemory.FILE_NAME,
+                    before,
+                    projectMemory.read(),
+                )
+                Outcome.Success(
+                    "Saved to ${ProjectMemory.FILE_NAME}; it applies to every conversation from now on.",
+                )
+            }
+        }
+    }
 
     private suspend fun askUser(args: JsonObject): Outcome<String> {
         val question = argumentString(args, "question")

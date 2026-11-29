@@ -50,6 +50,9 @@ class SendMessageUseCaseTest {
             ids = ids,
             skillSource = FakeSkillSource(),
             documentVault = vault,
+            projectMemory = com.personalaiagent.domain.usecase.agent.ProjectMemory(
+                FakeWorkspaceRepository(),
+            ),
         )
     }
 
@@ -132,6 +135,9 @@ class SendMessageUseCaseTest {
             ids = ids,
             skillSource = FakeSkillSource(),
             documentVault = com.personalaiagent.domain.usecase.agent.DocumentVault(),
+            projectMemory = com.personalaiagent.domain.usecase.agent.ProjectMemory(
+                FakeWorkspaceRepository(),
+            ),
         )
         val failed = useCase(null, "hello", null).toList()
             .filterIsInstance<SendMessageEvent.Failed>().single()

@@ -17,6 +17,7 @@ fun appErrorText(error: AppError): String = when (error) {
         "insecure_url" -> stringResource(R.string.providers_error_url)
         "key" -> stringResource(R.string.providers_error_key)
         "empty" -> stringResource(R.string.error_empty_message)
+        "rules_too_long" -> stringResource(R.string.rules_too_long)
         "malformed_backup", "unsupported_version" ->
             stringResource(R.string.backup_import_failed, error.reason)
         else -> stringResource(R.string.error_unknown)

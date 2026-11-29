@@ -198,6 +198,9 @@ interface SettingsRepository {
     suspend fun setReviewRequests(enabled: Boolean)
     suspend fun setShowAgentActivity(enabled: Boolean)
 
+    /** When true the agent writes without asking for a diff approval first. */
+    suspend fun setAutoApproveEdits(enabled: Boolean)
+
     /** Replaces the set of conversations pinned to the top of the history list. */
     suspend fun setPinnedConversations(ids: Set<String>)
     suspend fun clearAll()

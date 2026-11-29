@@ -7,6 +7,8 @@ import com.personalaiagent.data.repository.TaskRepositoryImpl
 import com.personalaiagent.data.remote.RemoteImageGeneration
 import com.personalaiagent.data.workspace.SafWorkspaceRepository
 import com.personalaiagent.domain.usecase.agent.AssetSkillLibrary
+import com.personalaiagent.domain.usecase.agent.CheckpointStore
+import com.personalaiagent.domain.usecase.agent.FileCheckpointStore
 import com.personalaiagent.domain.usecase.agent.SkillSource
 import com.personalaiagent.platform.AndroidDeviceControl
 import com.personalaiagent.platform.AndroidShellRunner
@@ -19,7 +21,9 @@ import com.personalaiagent.domain.repository.ProviderRepository
 import com.personalaiagent.domain.repository.TaskRepository
 import com.personalaiagent.domain.repository.WorkspaceRepository
 import dagger.Binds
+import dagger.Provides
 import dagger.Module
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
@@ -63,4 +67,27 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindShellExecutor(impl: AndroidShellRunner): ShellExecutor
+
+    companion object {
+
+        /**
+         * The undo log lives in the app's private storage, so its file is built
+         * here and the store itself stays a plain class the JVM tests can create.
+         */
+        @Provides
+        @Singleton
+        fun provideCheckpointStore(
+            @ApplicationContext context: android.content.Context,
+            json: kotlinx.serialization.json.Json,
+            time: com.personalaiagent.core.TimeProvider,
+            ids: com.personalaiagent.core.IdGenerator,
+            workspace: com.personalaiagent.domain.repository.WorkspaceRepository,
+        ): CheckpointStore = FileCheckpointStore(
+            file = java.io.File(context.filesDir, "checkpoints.json"),
+            json = json,
+            time = time,
+            ids = ids,
+            workspace = workspace,
+        )
+    }
 }

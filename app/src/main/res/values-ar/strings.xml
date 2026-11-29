@@ -559,4 +559,28 @@
     <string name="tool_diagnostics">بيفحص الملف</string>
     <string name="tool_question">بيسألك</string>
     <string name="tool_skill">بيحمّل مهارة</string>
+    <string name="tool_remember">بيسجّل ملاحظة في AURA.md</string>
+
+    <string name="changes_title">آخر التغييرات</string>
+    <string name="changes_empty">لسه مفيش تغييرات. أول ما الوكيل يعدّل ملف هيظهر هنا وتقدر ترجّعه.</string>
+    <string name="changes_clear">امسح السجل</string>
+    <string name="change_title">الوكيل عايز يعدّل ملف</string>
+    <string name="change_delete">بيحذف %1$s</string>
+    <string name="change_new_file">ملف جديد</string>
+    <string name="change_summary">+%1$d / −%2$d سطر</string>
+    <string name="change_no_diff">التغيير مش نص، فمفيش معاينة.</string>
+    <string name="change_truncated">… الفرق أطول من اللي بيوصل هنا</string>
+    <string name="change_approve">نفّذ</string>
+    <string name="change_reject">ارفض</string>
+    <string name="change_always">اسمح بالتعديل دايمًا</string>
+    <string name="change_restore">رجّع</string>
+    <string name="change_not_restorable">كبير أوي على الرجوع — النص القديم مش محفوظ</string>
+
+    <string name="settings_rules">قواعد المشروع</string>
+    <string name="settings_rules_body">AURA.md — اللي الوكيل يفكره على طول</string>
+    <string name="settings_auto_approve">نفّذ التعديلات من غير سؤال</string>
+    <string name="settings_auto_approve_body">يتخطى نافذة الفرق ويكتب على طول في مجلد العمل</string>
+    <string name="rules_help">النص ده بيتبعت مع كل طلب. خلّيه قصير: تحب تجاوب إزاي، قواعد المجلدات، الأسماء، العملة.</string>
+    <string name="rules_hint">مثال: جاوب بالمصري دايمًا. متلمسش مجلد الفواتير.</string>
+    <string name="rules_too_long">الملف طويل أوي (الحد 64 كيلوبايت).</string>
 </resources>

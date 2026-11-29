@@ -88,6 +88,8 @@ class FakeSettingsRepository(
         update { it.copy(reviewRequests = enabled) }
     override suspend fun setShowAgentActivity(enabled: Boolean) =
         update { it.copy(showAgentActivity = enabled) }
+    override suspend fun setAutoApproveEdits(enabled: Boolean) =
+        update { it.copy(autoApproveEdits = enabled) }
     override suspend fun setPinnedConversations(ids: Set<String>) =
         update { it.copy(pinnedConversations = ids) }
     override suspend fun clearAll() = update { AppSettings() }
@@ -441,6 +443,45 @@ class FakeSkillSource(
     }
 }
 
+/** In-memory undo log: what the tools recorded, plus restore bookkeeping. */
+class FakeCheckpointStore : com.personalaiagent.domain.usecase.agent.CheckpointStore {
+
+    val entries = mutableListOf<com.personalaiagent.domain.usecase.agent.Checkpoint>()
+    val restored = mutableListOf<String>()
+    var cleared = false
+    var nextId = 0
+
+    override suspend fun recent(limit: Int): List<com.personalaiagent.domain.usecase.agent.Checkpoint> =
+        entries.take(limit)
+
+    override suspend fun record(tool: String, path: String, before: String?, after: String?) {
+        nextId += 1
+        entries.add(
+            0,
+            com.personalaiagent.domain.usecase.agent.Checkpoint(
+                id = "cp-$nextId",
+                at = 1_700_000_000_000 + nextId,
+                tool = tool,
+                path = path,
+                before = before,
+                existed = before != null,
+                restorable = (before?.length ?: 0) <= 300_000 && (after?.length ?: 0) <= 300_000,
+            ),
+        )
+    }
+
+    override suspend fun restore(id: String): com.personalaiagent.core.Outcome<String> {
+        restored += id
+        entries.removeAll { it.id == id }
+        return com.personalaiagent.core.Outcome.Success("restored")
+    }
+
+    override suspend fun clear() {
+        cleared = true
+        entries.clear()
+    }
+}
+
 /** Records the command and returns a canned result. */
 class FakeShellExecutor(
     var result: com.personalaiagent.platform.ShellResult =
@@ -477,7 +518,20 @@ fun testExecutor(
     shell: com.personalaiagent.platform.ShellExecutor = FakeShellExecutor(),
     questions: com.personalaiagent.domain.usecase.agent.QuestionBroker =
         com.personalaiagent.domain.usecase.agent.QuestionBroker(),
-    settings: com.personalaiagent.domain.repository.SettingsRepository = FakeSettingsRepository(),
+    settings: com.personalaiagent.domain.repository.SettingsRepository = FakeSettingsRepository(
+        AppSettings(
+            language = AppLanguage.ENGLISH,
+            onboardingCompleted = true,
+            // Existing tool tests are about the write itself, not about the new
+            // approval gate, so the gate is off unless a test says otherwise.
+            autoApproveEdits = true,
+        ),
+    ),
+    changes: com.personalaiagent.domain.usecase.agent.ChangeBroker =
+        com.personalaiagent.domain.usecase.agent.ChangeBroker(settings),
+    checkpoints: com.personalaiagent.domain.usecase.agent.CheckpointStore = FakeCheckpointStore(),
+    projectMemory: com.personalaiagent.domain.usecase.agent.ProjectMemory =
+        com.personalaiagent.domain.usecase.agent.ProjectMemory(workspace),
 ): com.personalaiagent.domain.usecase.agent.AgentToolExecutor =
     com.personalaiagent.domain.usecase.agent.AgentToolExecutor(
         workspace = workspace,
@@ -489,4 +543,7 @@ fun testExecutor(
         search = com.personalaiagent.domain.usecase.agent.WorkspaceSearch(workspace),
         questions = questions,
         settings = settings,
+        changes = changes,
+        checkpoints = checkpoints,
+        projectMemory = projectMemory,
     )

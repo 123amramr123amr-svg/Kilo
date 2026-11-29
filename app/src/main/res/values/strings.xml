@@ -559,4 +559,28 @@
     <string name="tool_diagnostics">Checking the file</string>
     <string name="tool_question">Asking you</string>
     <string name="tool_skill">Loading a skill</string>
+    <string name="tool_remember">Saving a note to AURA.md</string>
+
+    <string name="changes_title">Recent changes</string>
+    <string name="changes_empty">No changes yet. When the agent edits a file it shows up here so you can undo it.</string>
+    <string name="changes_clear">Clear log</string>
+    <string name="change_title">The agent wants to change a file</string>
+    <string name="change_delete">Deleting %1$s</string>
+    <string name="change_new_file">New file</string>
+    <string name="change_summary">+%1$d / −%2$d lines</string>
+    <string name="change_no_diff">The change is not text, so there is nothing to preview.</string>
+    <string name="change_truncated">… the diff is longer than what fits here</string>
+    <string name="change_approve">Apply</string>
+    <string name="change_reject">Reject</string>
+    <string name="change_always">Always allow edits</string>
+    <string name="change_restore">Restore</string>
+    <string name="change_not_restorable">Too big to undo — the old text was not kept</string>
+
+    <string name="settings_rules">Project rules</string>
+    <string name="settings_rules_body">AURA.md — what the agent should always remember</string>
+    <string name="settings_auto_approve">Apply edits without asking</string>
+    <string name="settings_auto_approve_body">Skip the diff window and write straight to the workspace</string>
+    <string name="rules_help">This text is sent with every request. Keep it short: how you want answers, folder rules, names, currency.</string>
+    <string name="rules_hint">Example: always answer in Egyptian Arabic. Don&#8239;t touch the invoices folder.</string>
+    <string name="rules_too_long">The file is too long (64 KB max).</string>
 </resources>

@@ -20,6 +20,7 @@ import com.personalaiagent.domain.model.TaskStatus
 import com.personalaiagent.domain.model.TaskStepName
 import com.personalaiagent.domain.model.TaskStepStatus
 import com.personalaiagent.domain.usecase.agent.DocumentVault
+import com.personalaiagent.domain.usecase.agent.ProjectMemory
 import com.personalaiagent.domain.usecase.agent.SkillSource
 import com.personalaiagent.domain.model.ToolCall
 import com.personalaiagent.domain.repository.ChatRepository
@@ -117,6 +118,7 @@ class SendMessageUseCase @Inject constructor(
     private val ids: IdGenerator,
     private val skillSource: SkillSource,
     private val documentVault: DocumentVault,
+    private val projectMemory: ProjectMemory,
 ) {
 
     /** Retries a failed request with backoff, honouring the provider's own hint. */
@@ -221,6 +223,12 @@ class SendMessageUseCase @Inject constructor(
             }
             if (memory.isNotBlank()) {
                 append(memory)
+                append("\n\n")
+            }
+            // AURA.md: the rules the user keeps in the workspace, every request.
+            val rules = runCatching { projectMemory.promptBlock() }.getOrDefault("")
+            if (rules.isNotBlank()) {
+                append(rules)
                 append("\n\n")
             }
             if (toolsEnabled) {

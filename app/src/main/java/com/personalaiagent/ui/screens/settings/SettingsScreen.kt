@@ -25,7 +25,9 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Rule
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Workspaces
@@ -63,6 +65,7 @@ import com.personalaiagent.ui.components.Tag
 import com.personalaiagent.ui.theme.BrandCyan
 import com.personalaiagent.ui.theme.BrandPurple
 import com.personalaiagent.ui.theme.BrandSuccess
+import com.personalaiagent.ui.util.appErrorText
 
 @Composable
 fun SettingsScreen(
@@ -184,6 +187,26 @@ fun SettingsScreen(
                         Switch(
                             checked = state.settings.showAgentActivity,
                             onCheckedChange = viewModel::setShowAgentActivity,
+                        )
+                    },
+                )
+                com.personalaiagent.ui.components.Divider()
+                SettingsRow(
+                    icon = Icons.Rounded.Rule,
+                    title = stringResource(R.string.settings_rules),
+                    subtitle = stringResource(R.string.settings_rules_body),
+                    onClick = viewModel::openRules,
+                )
+                com.personalaiagent.ui.components.Divider()
+                SettingsRow(
+                    icon = Icons.Rounded.Undo,
+                    title = stringResource(R.string.settings_auto_approve),
+                    subtitle = stringResource(R.string.settings_auto_approve_body),
+                    onClick = null,
+                    trailing = {
+                        Switch(
+                            checked = state.settings.autoApproveEdits,
+                            onCheckedChange = viewModel::setAutoApproveEdits,
                         )
                     },
                 )
@@ -386,6 +409,59 @@ fun SettingsScreen(
             },
             containerColor = MaterialTheme.colorScheme.surface,
             shape = MaterialTheme.shapes.large,
+        )
+    }
+
+    if (state.rulesOpen) {
+        AlertDialog(
+            onDismissRequest = viewModel::closeRules,
+            title = {
+                Column {
+                    Text(stringResource(R.string.settings_rules), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "AURA.md",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            },
+            text = {
+                Column {
+                    Text(
+                        text = stringResource(R.string.rules_help),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = state.rulesText,
+                        onValueChange = viewModel::updateRules,
+                        modifier = Modifier.fillMaxWidth().height(240.dp),
+                        placeholder = { Text(stringResource(R.string.rules_hint)) },
+                        textStyle = MaterialTheme.typography.bodySmall,
+                    )
+                    state.rulesError?.let { error ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = appErrorText(error),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::saveRules, enabled = !state.rulesSaving) {
+                    Text(
+                        if (state.rulesSaving) stringResource(R.string.state_saving)
+                        else stringResource(R.string.action_save),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::closeRules) { Text(stringResource(R.string.action_cancel)) }
+            },
         )
     }
 

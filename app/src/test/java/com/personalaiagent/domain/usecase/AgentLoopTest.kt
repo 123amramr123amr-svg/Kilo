@@ -81,6 +81,9 @@ class AgentLoopTest {
             ids = FakeIds(),
             skillSource = FakeSkillSource(),
             documentVault = com.personalaiagent.domain.usecase.agent.DocumentVault(),
+            projectMemory = com.personalaiagent.domain.usecase.agent.ProjectMemory(
+                workspace,
+            ),
         )
     }
 
@@ -155,6 +158,9 @@ class AgentLoopTest {
             ids = FakeIds(),
             skillSource = FakeSkillSource(),
             documentVault = com.personalaiagent.domain.usecase.agent.DocumentVault(),
+            projectMemory = com.personalaiagent.domain.usecase.agent.ProjectMemory(
+                workspace,
+            ),
         )
 
         useCase.invoke(null, "hello", null).toList()

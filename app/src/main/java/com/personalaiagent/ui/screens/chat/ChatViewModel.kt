@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.personalaiagent.core.AppError
 import com.personalaiagent.domain.model.AiModel
 import com.personalaiagent.domain.model.Attachment
+import com.personalaiagent.core.Outcome
 import com.personalaiagent.domain.model.ChatMessage
 import com.personalaiagent.domain.model.DraftReview
 import com.personalaiagent.domain.model.MessageRole
@@ -18,6 +19,10 @@ import com.personalaiagent.domain.repository.ProviderRepository
 import com.personalaiagent.domain.repository.SettingsRepository
 import com.personalaiagent.domain.usecase.ReviewDraftUseCase
 import com.personalaiagent.domain.usecase.agent.AgentRunController
+import com.personalaiagent.domain.usecase.agent.ChangeBroker
+import com.personalaiagent.domain.usecase.agent.Checkpoint
+import com.personalaiagent.domain.usecase.agent.CheckpointStore
+import com.personalaiagent.domain.usecase.agent.PendingChange
 import com.personalaiagent.domain.usecase.agent.PendingQuestion
 import com.personalaiagent.domain.usecase.agent.QuestionBroker
 import com.personalaiagent.domain.usecase.agent.RetryNotice
@@ -66,6 +71,11 @@ data class ChatUiState(
     val retry: RetryNotice? = null,
     /** A question the agent is blocked on; answered from the chat. */
     val pendingQuestion: PendingQuestion? = null,
+    /** A file change waiting for apply/reject. */
+    val pendingChange: PendingChange? = null,
+    /** The undo log, shown as a sheet from the top bar. */
+    val checkpoints: List<Checkpoint> = emptyList(),
+    val checkpointsOpen: Boolean = false,
     /** Tokens spent in this conversation so far (from the execution log). */
     val tokens: TokenUsage = TokenUsage(),
     val reviewFirst: Boolean = true,
@@ -104,6 +114,8 @@ class ChatViewModel @Inject constructor(
     private val runController: AgentRunController,
     private val attachmentLoader: AttachmentLoader,
     private val questions: QuestionBroker,
+    private val changes: ChangeBroker,
+    private val checkpoints: CheckpointStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -119,6 +131,7 @@ class ChatViewModel @Inject constructor(
 
     init {
         observeQuestion()
+        observeChanges()
         observeConversation()
         observeMessages()
         observeModels(settingsRepository)
@@ -132,6 +145,59 @@ class ChatViewModel @Inject constructor(
             questions.pending.collect { pending ->
                 _uiState.update { it.copy(pendingQuestion = pending) }
             }
+        }
+    }
+
+    /** The agent's writes wait here until the user decides. */
+    private fun observeChanges() {
+        viewModelScope.launch {
+            changes.pending.collect { pending ->
+                _uiState.update { it.copy(pendingChange = pending) }
+            }
+        }
+    }
+
+    fun approveChange() = changes.approve()
+
+    fun rejectChange() = changes.reject()
+
+    /** "Always allow": applies this change and stops asking from now on. */
+    fun approveAllChanges() {
+        viewModelScope.launch { changes.approveAll() }
+    }
+
+    fun openChanges() {
+        _uiState.update { it.copy(checkpointsOpen = true) }
+        refreshCheckpoints()
+    }
+
+    fun closeChanges() {
+        _uiState.update { it.copy(checkpointsOpen = false) }
+    }
+
+    fun restoreCheckpoint(id: String) {
+        viewModelScope.launch {
+            when (val result = checkpoints.restore(id)) {
+                is Outcome.Success -> {
+                    refreshCheckpoints()
+                    _uiState.update { it.copy(error = null) }
+                }
+                is Outcome.Failure -> _uiState.update { it.copy(error = result.error) }
+            }
+        }
+    }
+
+    fun clearCheckpoints() {
+        viewModelScope.launch {
+            checkpoints.clear()
+            refreshCheckpoints()
+        }
+    }
+
+    private fun refreshCheckpoints() {
+        viewModelScope.launch {
+            val list = runCatching { checkpoints.recent(20) }.getOrDefault(emptyList())
+            _uiState.update { it.copy(checkpoints = list) }
         }
     }
 

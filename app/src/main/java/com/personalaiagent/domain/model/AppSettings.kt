@@ -20,6 +20,11 @@ data class AppSettings(
      * and the toggle in the composer turns it back on whenever it is wanted.
      */
     val reviewRequests: Boolean = false,
+    /**
+     * Write file changes without showing the diff first.
+     * Off by default: the agent proposes, the user applies.
+     */
+    val autoApproveEdits: Boolean = false,
     /** Show the live "what is the agent doing" panel in the chat. */
     val showAgentActivity: Boolean = true,
     /** Conversations the user pinned to the top of the history list. */

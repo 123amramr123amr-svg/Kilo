@@ -2,6 +2,8 @@ package com.personalaiagent.domain.usecase
 
 import com.personalaiagent.domain.model.ToolCall
 import com.personalaiagent.domain.usecase.agent.AgentToolCatalog
+import com.personalaiagent.domain.usecase.agent.ChangeBroker
+import com.personalaiagent.domain.usecase.agent.ProjectMemory
 import com.personalaiagent.domain.usecase.agent.AgentToolExecutor
 import com.personalaiagent.domain.usecase.agent.ToolContext
 import com.personalaiagent.domain.usecase.agent.QuestionBroker
@@ -11,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -298,5 +301,112 @@ class AgentToolExecutorTest {
         val result = pending.await()
         assertTrue(result.ok)
         assertTrue(result.output.contains("a.txt"))
+    }
+
+    // ------------------------------------------------------- the approval gate
+
+    @Test
+    fun `a write waits for the user and only then changes the file`() = runTest {
+        val settings = FakeSettingsRepository()
+        val changes = ChangeBroker(settings)
+        val checkpoints = FakeCheckpointStore()
+        val gated = testExecutor(
+            workspace = workspace,
+            settings = settings,
+            changes = changes,
+            checkpoints = checkpoints,
+        )
+
+        val pending = async {
+            gated.execute(call(AgentToolCatalog.WRITE_FILE, """{"path":"gated.txt","content":"hi"}"""))
+        }
+        changes.pending.first { it != null }
+
+        // Nothing has been written while the dialog is up.
+        assertFalse(workspace.files.containsKey("gated.txt"))
+        assertEquals("gated.txt", changes.pending.value!!.path)
+        assertEquals(1, changes.pending.value!!.diff.added)
+
+        changes.approve()
+        val result = pending.await()
+        assertTrue(result.ok)
+        assertEquals("hi", workspace.files["gated.txt"])
+        assertEquals(1, checkpoints.entries.size)
+        assertNull(checkpoints.entries.first().before)
+    }
+
+    @Test
+    fun `a rejected write tells the model nothing changed`() = runTest {
+        val settings = FakeSettingsRepository()
+        val changes = ChangeBroker(settings)
+        val checkpoints = FakeCheckpointStore()
+        val gated = testExecutor(
+            workspace = workspace,
+            settings = settings,
+            changes = changes,
+            checkpoints = checkpoints,
+        )
+        workspace.files["keep.txt"] = "original"
+
+        val pending = async {
+            gated.execute(call(AgentToolCatalog.WRITE_FILE, """{"path":"keep.txt","content":"overwritten"}"""))
+        }
+        changes.pending.first { it != null }
+        changes.reject()
+
+        val result = pending.await()
+        assertFalse(result.ok)
+        assertTrue(result.output.contains("NOT modified"))
+        assertEquals("original", workspace.files["keep.txt"])
+        assertTrue(checkpoints.entries.isEmpty())
+    }
+
+    @Test
+    fun `an approved edit records the text it replaced`() = runTest {
+        val settings = FakeSettingsRepository()
+        val changes = ChangeBroker(settings)
+        val checkpoints = FakeCheckpointStore()
+        val gated = testExecutor(
+            workspace = workspace,
+            settings = settings,
+            changes = changes,
+            checkpoints = checkpoints,
+        )
+        workspace.files["doc.txt"] = "one
+two
+"
+
+        val pending = async {
+            gated.execute(
+                call(
+                    AgentToolCatalog.EDIT,
+                    """{"path":"doc.txt","old_string":"two","new_string":"2"}""",
+                ),
+            )
+        }
+        changes.pending.first { it != null }
+        changes.approve()
+        assertTrue(pending.await().ok)
+
+        assertEquals("one
+2
+", workspace.files["doc.txt"])
+        assertEquals("one
+two
+", checkpoints.entries.first().before)
+    }
+
+    @Test
+    fun `remember writes a rule into AURA dot md and can be undone`() = runTest {
+        val checkpoints = FakeCheckpointStore()
+        val withMemory = testExecutor(workspace = workspace, checkpoints = checkpoints)
+
+        val result = withMemory.execute(
+            call(AgentToolCatalog.REMEMBER, """{"note":"always answer in Egyptian Arabic"}"""),
+        )
+        assertTrue(result.ok)
+        assertTrue(workspace.files[ProjectMemory.FILE_NAME].orEmpty().contains("Egyptian Arabic"))
+        assertEquals(ProjectMemory.FILE_NAME, checkpoints.entries.single().path)
+        assertNull(checkpoints.entries.single().before)
     }
 }

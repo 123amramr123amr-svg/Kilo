@@ -372,9 +372,7 @@ class AgentToolExecutorTest {
             changes = changes,
             checkpoints = checkpoints,
         )
-        workspace.files["doc.txt"] = "one
-two
-"
+        workspace.files["doc.txt"] = "one\ntwo\n"
 
         val pending = async {
             gated.execute(
@@ -388,12 +386,8 @@ two
         changes.approve()
         assertTrue(pending.await().ok)
 
-        assertEquals("one
-2
-", workspace.files["doc.txt"])
-        assertEquals("one
-two
-", checkpoints.entries.first().before)
+        assertEquals("one\n2\n", workspace.files["doc.txt"])
+        assertEquals("one\ntwo\n", checkpoints.entries.first().before)
     }
 
     @Test

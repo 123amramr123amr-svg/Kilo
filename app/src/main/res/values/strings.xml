@@ -583,4 +583,5 @@
     <string name="rules_help">This text is sent with every request. Keep it short: how you want answers, folder rules, names, currency.</string>
     <string name="rules_hint">Example: always answer in Egyptian Arabic. Do not touch the invoices folder.</string>
     <string name="rules_too_long">The file is too long (64 KB max).</string>
+    <string name="state_saving">Saving…</string>
 </resources>

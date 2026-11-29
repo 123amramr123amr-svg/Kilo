@@ -583,4 +583,5 @@
     <string name="rules_help">النص ده بيتبعت مع كل طلب. خلّيه قصير: تحب تجاوب إزاي، قواعد المجلدات، الأسماء، العملة.</string>
     <string name="rules_hint">مثال: جاوب بالمصري دايمًا. متلمسش مجلد الفواتير.</string>
     <string name="rules_too_long">الملف طويل أوي (الحد 64 كيلوبايت).</string>
+    <string name="state_saving">بيحفظ…</string>
 </resources>

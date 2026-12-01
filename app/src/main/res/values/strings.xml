@@ -584,4 +584,9 @@
     <string name="rules_hint">Example: always answer in Egyptian Arabic. Do not touch the invoices folder.</string>
     <string name="rules_too_long">The file is too long (64 KB max).</string>
     <string name="state_saving">Saving…</string>
+    <string name="change_hidden_lines">… %1$d unchanged lines</string>
+    <string name="change_restoring">Restoring…</string>
+    <string name="change_restored">Restored %1$s</string>
+    <string name="changes_loading">Reading the change log…</string>
+    <string name="rules_chars">%1$d / 64,000 characters</string>
 </resources>

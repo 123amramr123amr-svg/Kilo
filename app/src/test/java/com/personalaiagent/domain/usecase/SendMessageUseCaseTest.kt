@@ -10,7 +10,17 @@ import com.personalaiagent.domain.model.TaskStatus
 import com.personalaiagent.domain.model.TaskStepName
 import com.personalaiagent.domain.model.TaskStepStatus
 import com.personalaiagent.domain.usecase.agent.AgentToolExecutor
+import com.personalaiagent.core.Outcome
+import com.personalaiagent.data.remote.ChatRequest
+import com.personalaiagent.data.remote.ProviderClient
+import com.personalaiagent.domain.model.ChatMessage
+import com.personalaiagent.domain.model.RemoteModel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -299,4 +309,74 @@ class SendMessageUseCaseTest {
             followUp.content.contains("الفسخ بعد إخطار"),
         )
     }
+
+    // ---------------------------------------------- stopped answers and context
+
+    @Test
+    fun `stopping mid-answer keeps the text that was already shown`() = runTest {
+        val client = HangingClient()
+        val job = launch { useCase(client).invoke(null, "tell me a story", null).toList() }
+        client.started.await()
+
+        job.cancel()
+        job.join()
+
+        val assistant = chatRepository.messages.last { it.role == MessageRole.ASSISTANT }
+        assertEquals("Once upon a time", assistant.content)
+        assertEquals(MessageStatus.FAILED, assistant.status)
+    }
+
+    @Test
+    fun `an answer that was stopped is still context for the next request`() = runTest {
+        val conversationId = chatRepository.createConversation(
+            title = "Story",
+            providerId = SampleData.provider().id,
+            modelId = SampleData.model().id,
+        )
+        chatRepository.appendMessage(
+            ChatMessage(
+                id = "user-1",
+                conversationId = conversationId,
+                role = MessageRole.USER,
+                content = "tell me a story",
+                createdAt = 1L,
+                status = MessageStatus.COMPLETE,
+            ),
+        )
+        chatRepository.appendMessage(
+            ChatMessage(
+                id = "assistant-1",
+                conversationId = conversationId,
+                role = MessageRole.ASSISTANT,
+                content = "Once upon a time",
+                createdAt = 2L,
+                status = MessageStatus.FAILED,
+                errorMessage = "cancelled",
+            ),
+        )
+
+        val client = FakeProviderClient(chunks = listOf(ChatChunk.Delta("…and then?"), ChatChunk.Completed))
+        useCase(client).invoke(conversationId, "continue", null).toList()
+
+        val sent = client.requests.first().messages.map { it.content }
+        assertTrue("the partial answer must be resendable", sent.any { it.contains("Once upon a time") })
+        assertFalse("the failed turn must not arrive twice", sent.count { it.contains("Once upon a time") } > 1)
+    }
+}
+
+/** Emits one delta, then never finishes: the user hits stop in between. */
+private class HangingClient : ProviderClient {
+    val started = CompletableDeferred<Unit>()
+
+    override fun stream(request: ChatRequest): Flow<ChatChunk> = flow {
+        emit(ChatChunk.Delta("Once upon a time"))
+        started.complete(Unit)
+        awaitCancellation()
+    }
+
+    override suspend fun fetchModels(
+        provider: com.personalaiagent.domain.model.Provider,
+        apiKey: String,
+        baseUrlOverride: String?,
+    ): Outcome<List<RemoteModel>> = Outcome.Success(emptyList())
 }

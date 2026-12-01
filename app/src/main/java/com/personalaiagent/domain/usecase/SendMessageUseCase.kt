@@ -294,6 +294,9 @@ class SendMessageUseCase @Inject constructor(
         val tools = if (toolsEnabled) AgentToolCatalog.tools else emptyList()
 
         val answer = StringBuilder()
+        // The text of the round in progress. Kept outside the try so a run stopped
+        // mid-answer still stores what the user already read on screen.
+        var currentRound = StringBuilder()
         val toolSummaries = mutableListOf<String>()
         var tokensIn: Int? = null
         var tokensOut: Int? = null
@@ -314,7 +317,8 @@ class SendMessageUseCase @Inject constructor(
 
                 val sendStep = taskRepository.startStep(taskId, TaskStepName.SEND_REQUEST)
                 val receiveStep = taskRepository.startStep(taskId, TaskStepName.RECEIVE_RESPONSE)
-                val roundText = StringBuilder()
+                currentRound = StringBuilder()
+                val roundText = currentRound
                 val roundCalls = mutableListOf<ToolCall>()
 
                 // A transient failure (network blip, 429, 5xx, a stream cut before
@@ -469,7 +473,8 @@ class SendMessageUseCase @Inject constructor(
             withContext(NonCancellable) {
                 chatRepository.updateAssistantMessage(
                     id = assistantId,
-                    content = answer.toString().trim(),
+                    // What was on screen when the user hit stop, not an empty bubble.
+                    content = (answer.toString() + currentRound.toString()).trim(),
                     status = MessageStatus.FAILED,
                     error = "cancelled",
                     tokenIn = tokensIn,
@@ -480,7 +485,7 @@ class SendMessageUseCase @Inject constructor(
             throw cancelled
         } catch (e: Exception) {
             val error = (e as? ProviderException)?.error ?: e.toAppError()
-            val partial = answer.toString().trim()
+            val partial = (answer.toString() + currentRound.toString()).trim()
             chatRepository.updateAssistantMessage(
                 id = assistantId,
                 content = partial,
@@ -523,7 +528,15 @@ class SendMessageUseCase @Inject constructor(
     /** Recent turns of this conversation, capped by message count and by size. */
     private suspend fun historyFor(conversationId: String, assistantId: String): List<ChatMessage> {
         val all = chatRepository.getMessages(conversationId)
-            .filter { it.id != assistantId && it.content.isNotBlank() && it.status != MessageStatus.FAILED }
+            // A stopped or failed *answer* is still what the user is looking at:
+            // "continue from where it stopped" needs that partial text. Failed
+            // turns of any other kind (an empty placeholder, a rejected request)
+            // stay out so they never pollute the context.
+            .filter {
+                it.id != assistantId &&
+                    it.content.isNotBlank() &&
+                    (it.status != MessageStatus.FAILED || it.role == MessageRole.ASSISTANT)
+            }
             .takeLast(AppConstants.MAX_CONTEXT_MESSAGES)
         var budget = AppConstants.MAX_CONTEXT_CHARS
         val kept = ArrayDeque<ChatMessage>()

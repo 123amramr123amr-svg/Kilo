@@ -441,6 +441,12 @@ fun SettingsScreen(
                         placeholder = { Text(stringResource(R.string.rules_hint)) },
                         textStyle = MaterialTheme.typography.bodySmall,
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.rules_chars, state.rulesText.length),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     state.rulesError?.let { error ->
                         Spacer(Modifier.height(6.dp))
                         Text(

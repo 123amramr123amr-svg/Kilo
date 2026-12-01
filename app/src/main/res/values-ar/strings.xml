@@ -584,4 +584,9 @@
     <string name="rules_hint">مثال: جاوب بالمصري دايمًا. متلمسش مجلد الفواتير.</string>
     <string name="rules_too_long">الملف طويل أوي (الحد 64 كيلوبايت).</string>
     <string name="state_saving">بيحفظ…</string>
+    <string name="change_hidden_lines">… %1$d سطر من غير تغيير</string>
+    <string name="change_restoring">بيرجّع…</string>
+    <string name="change_restored">تم الرجوع: %1$s</string>
+    <string name="changes_loading">بيقرا سجل التغييرات…</string>
+    <string name="rules_chars">%1$d / 64,000 حرف</string>
 </resources>

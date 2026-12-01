@@ -14,6 +14,20 @@ import org.junit.Test
 class ChangeBrokerTest {
 
     @Test
+    fun `the diff dialog counts as a human wait, not a stalled run`() = runTest {
+        val waits = UserWaits()
+        val broker = ChangeBroker(FakeSettingsRepository(), waits)
+        val request = async { broker.request("write_file", "a.txt", null, "x") }
+
+        broker.pending.first { it != null }
+        assertTrue("the watchdog must not time out while the user reads", waits.waiting)
+
+        broker.approve()
+        assertTrue(request.await())
+        assertFalse("the flag must drop the moment the run resumes", waits.waiting)
+    }
+
+    @Test
     fun `nothing is written until the user approves`() = runTest {
         val broker = ChangeBroker(FakeSettingsRepository())
         val request = async { broker.request("write_file", "a.txt", "old", "new") }
@@ -56,7 +70,8 @@ class ChangeBrokerTest {
 
     @Test
     fun `a change nobody answers is refused, not applied`() = runTest {
-        val broker = ChangeBroker(FakeSettingsRepository())
+        val waits = UserWaits()
+        val broker = ChangeBroker(FakeSettingsRepository(), waits)
         val request = async { broker.request("write_file", "a.txt", null, "x") }
         broker.pending.first { it != null }
 
@@ -64,6 +79,7 @@ class ChangeBrokerTest {
         testScheduler.advanceTimeBy(5 * 60 * 1000L + 1)
         assertFalse(request.await())
         assertNull(broker.pending.value)
+        assertFalse(waits.waiting)
     }
 
     @Test

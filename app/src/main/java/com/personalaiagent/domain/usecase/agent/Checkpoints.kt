@@ -123,8 +123,9 @@ class FileCheckpointStore(
 
     override suspend fun clear() {
         mutex.withLock {
-            cache = mutableListOf()
-            persistLocked(cache!!)
+            val empty = mutableListOf<Checkpoint>()
+            cache = empty
+            persistLocked(empty)
         }
     }
 
@@ -140,10 +141,28 @@ class FileCheckpointStore(
         return loaded
     }
 
+    /**
+     * Written to a sibling temp file and renamed, so a crash or a kill in the middle
+     * of a write cannot leave a half JSON file that loses the whole undo history.
+     */
     private fun persistLocked(list: List<Checkpoint>) {
+        val payload = runCatching { json.encodeToString(list) }.getOrNull() ?: return
+        val temp = File(file.path + ".tmp")
         runCatching {
             file.parentFile?.mkdirs()
-            file.writeText(json.encodeToString(list))
+            temp.writeText(payload)
+            val moved = if (!file.exists()) {
+                temp.renameTo(file)
+            } else {
+                file.delete() && temp.renameTo(file)
+            }
+            if (!moved) {
+                // Some providers/filesystems refuse a rename: write in place.
+                file.writeText(payload)
+                temp.delete()
+            }
+        }.onFailure {
+            runCatching { temp.delete() }
         }
     }
 

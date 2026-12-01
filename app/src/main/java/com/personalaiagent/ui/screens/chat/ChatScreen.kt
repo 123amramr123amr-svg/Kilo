@@ -487,6 +487,9 @@ fun ChatScreen(
     if (state.checkpointsOpen) {
         CheckpointsDialog(
             checkpoints = state.checkpoints,
+            loading = state.checkpointsLoading,
+            restoring = state.restoringCheckpoint,
+            restoredPath = state.restoredPath,
             onRestore = viewModel::restoreCheckpoint,
             onClear = viewModel::clearCheckpoints,
             onDismiss = viewModel::closeChanges,
@@ -1699,15 +1702,30 @@ private fun ChangeApprovalDialog(
                         LazyColumn(modifier = Modifier.heightIn(max = 280.dp).padding(8.dp)) {
                             items(diff.lines.size) { index ->
                                 val line = diff.lines[index]
+                                if (line.kind == DiffLine.Kind.SKIPPED) {
+                                    // Unchanged lines are folded away: the diff is
+                                    // about the change, not about the whole file.
+                                    Text(
+                                        text = stringResource(
+                                            R.string.change_hidden_lines,
+                                            line.hidden,
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            .copy(alpha = 0.7f),
+                                        modifier = Modifier.padding(vertical = 3.dp),
+                                    )
+                                    return@items
+                                }
                                 val colour = when (line.kind) {
                                     DiffLine.Kind.ADDED -> BrandSuccess
                                     DiffLine.Kind.REMOVED -> MaterialTheme.colorScheme.error
-                                    DiffLine.Kind.CONTEXT -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                                 val prefix = when (line.kind) {
                                     DiffLine.Kind.ADDED -> "+ "
                                     DiffLine.Kind.REMOVED -> "- "
-                                    DiffLine.Kind.CONTEXT -> "  "
+                                    else -> "  "
                                 }
                                 Text(
                                     text = prefix + line.text,
@@ -1753,6 +1771,9 @@ private fun ChangeApprovalDialog(
 @Composable
 private fun CheckpointsDialog(
     checkpoints: List<Checkpoint>,
+    loading: Boolean,
+    restoring: String?,
+    restoredPath: String?,
     onRestore: (String) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
@@ -1761,7 +1782,9 @@ private fun CheckpointsDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.changes_title)) },
         text = {
-            if (checkpoints.isEmpty()) {
+            if (loading) {
+                Text(stringResource(R.string.changes_loading), style = MaterialTheme.typography.bodyMedium)
+            } else if (checkpoints.isEmpty()) {
                 Text(stringResource(R.string.changes_empty), style = MaterialTheme.typography.bodyMedium)
             } else {
                 LazyColumn(modifier = Modifier.heightIn(max = 340.dp)) {
@@ -1789,19 +1812,34 @@ private fun CheckpointsDialog(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            TextButton(onClick = { onRestore(entry.id) }, enabled = entry.restorable) {
-                                Text(stringResource(R.string.change_restore))
+                            TextButton(
+                                onClick = { onRestore(entry.id) },
+                                enabled = entry.restorable && restoring == null,
+                            ) {
+                                Text(
+                                    if (restoring == entry.id) stringResource(R.string.change_restoring)
+                                    else stringResource(R.string.change_restore),
+                                )
                             }
                         }
                     }
                 }
+            }
+            // A restore that changes a file and says nothing reads as "broken".
+            restoredPath?.let { path ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.change_restored, path),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = BrandSuccess,
+                )
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
         },
         dismissButton = {
-            if (checkpoints.isNotEmpty()) {
+            if (checkpoints.isNotEmpty() && restoring == null) {
                 TextButton(onClick = onClear) { Text(stringResource(R.string.changes_clear)) }
             }
         },

@@ -98,4 +98,45 @@ class DiffTest {
         assertFalse(diff.hasChanges)
         assertTrue(diff.lines.isEmpty())
     }
+
+    // ---------------------------------------------------- the part being reviewed
+
+    @Test
+    fun `a small change in a long file is not buried in context`() {
+        val before = (1..60).joinToString("\n") { "line $it" }
+        val after = before.replace("line 30", "line thirty")
+
+        val diff = Diffs.compute(before, after)
+
+        assertEquals(1, diff.added)
+        assertEquals(1, diff.removed)
+        // 3 lines before, the change, 3 lines after, plus the two folded rows.
+        assertTrue(diff.lines.size <= 12)
+        val skipped = diff.lines.filter { it.kind == DiffLine.Kind.SKIPPED }
+        assertEquals(2, skipped.size)
+        assertTrue(skipped.all { it.hidden > 0 && it.text.isEmpty() })
+        // Three lines of context on each side of the change, nothing more.
+        assertEquals(6, diff.lines.count { it.kind == DiffLine.Kind.CONTEXT })
+        assertFalse(diff.truncated)
+    }
+
+    @Test
+    fun `the hidden counts add up to the lines that did not change`() {
+        val before = (1..100).joinToString("\n") { "line $it" }
+        val after = before.replace("line 50", "line fifty")
+
+        val diff = Diffs.compute(before, after)
+
+        val shown = diff.lines.count { it.kind == DiffLine.Kind.CONTEXT }
+        val hidden = diff.lines.filter { it.kind == DiffLine.Kind.SKIPPED }.sumOf { it.hidden }
+        // 100 unchanged lines: 99 of them stay unchanged around a single edit.
+        assertEquals(99, shown + hidden)
+    }
+
+    @Test
+    fun `a short file keeps all of its context`() {
+        val diff = Diffs.compute("a\nb\nc\nd\ne\n", "a\nb\nC\nd\ne\n")
+        assertTrue(diff.lines.none { it.kind == DiffLine.Kind.SKIPPED })
+        assertEquals(4, diff.lines.count { it.kind == DiffLine.Kind.CONTEXT })
+    }
 }

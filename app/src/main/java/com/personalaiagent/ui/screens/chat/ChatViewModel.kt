@@ -76,6 +76,11 @@ data class ChatUiState(
     /** The undo log, shown as a sheet from the top bar. */
     val checkpoints: List<Checkpoint> = emptyList(),
     val checkpointsOpen: Boolean = false,
+    val checkpointsLoading: Boolean = false,
+    /** Set while one entry is being put back, so its button shows progress. */
+    val restoringCheckpoint: String? = null,
+    /** Path that was just restored, shown as a confirmation under the list. */
+    val restoredPath: String? = null,
     /** Tokens spent in this conversation so far (from the execution log). */
     val tokens: TokenUsage = TokenUsage(),
     val reviewFirst: Boolean = true,
@@ -167,22 +172,33 @@ class ChatViewModel @Inject constructor(
     }
 
     fun openChanges() {
-        _uiState.update { it.copy(checkpointsOpen = true) }
+        _uiState.update {
+            it.copy(checkpointsOpen = true, restoredPath = null, checkpointsLoading = true)
+        }
         refreshCheckpoints()
     }
 
     fun closeChanges() {
-        _uiState.update { it.copy(checkpointsOpen = false) }
+        _uiState.update { it.copy(checkpointsOpen = false, restoredPath = null) }
     }
 
+    /** Puts one file back. The sheet says what happened instead of closing silently. */
     fun restoreCheckpoint(id: String) {
+        if (_uiState.value.restoringCheckpoint != null) return
+        val entry = _uiState.value.checkpoints.firstOrNull { it.id == id }
+        _uiState.update { it.copy(restoringCheckpoint = id, restoredPath = null) }
         viewModelScope.launch {
-            when (val result = checkpoints.restore(id)) {
+            val result = checkpoints.restore(id)
+            when (result) {
                 is Outcome.Success -> {
+                    _uiState.update {
+                        it.copy(restoringCheckpoint = null, restoredPath = entry?.path ?: result.value)
+                    }
                     refreshCheckpoints()
-                    _uiState.update { it.copy(error = null) }
                 }
-                is Outcome.Failure -> _uiState.update { it.copy(error = result.error) }
+                is Outcome.Failure -> _uiState.update {
+                    it.copy(restoringCheckpoint = null, error = result.error)
+                }
             }
         }
     }
@@ -190,14 +206,15 @@ class ChatViewModel @Inject constructor(
     fun clearCheckpoints() {
         viewModelScope.launch {
             checkpoints.clear()
+            _uiState.update { it.copy(restoredPath = null) }
             refreshCheckpoints()
         }
     }
 
     private fun refreshCheckpoints() {
         viewModelScope.launch {
-            val list = runCatching { checkpoints.recent(20) }.getOrDefault(emptyList())
-            _uiState.update { it.copy(checkpoints = list) }
+            val list = runCatching { checkpoints.recent(20) }.getOrElse { emptyList() }
+            _uiState.update { it.copy(checkpoints = list, checkpointsLoading = false) }
         }
     }
 
@@ -511,7 +528,6 @@ class ChatViewModel @Inject constructor(
      * stopped first so a half-written answer never lands in the wrong chat.
      */
     fun openConversation(id: String) {
-        if (id == _uiState.value.conversationId && _uiState.value.messages.isEmpty()) return
         if (id == _uiState.value.conversationId) return
         runController.stop()
         followLatestConversation = false

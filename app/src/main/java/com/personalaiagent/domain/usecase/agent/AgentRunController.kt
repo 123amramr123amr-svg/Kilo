@@ -65,6 +65,7 @@ class AgentRunController @Inject constructor(
     @ApplicationContext private val context: Context,
     @ApplicationScope private val scope: CoroutineScope,
     private val sendMessage: SendMessageUseCase,
+    private val waits: UserWaits,
 ) {
 
     private val _state = MutableStateFlow(AgentRunState())
@@ -220,6 +221,14 @@ class AgentRunController @Inject constructor(
             watchdog = scope.launch {
                 while (started.isActive) {
                     kotlinx.coroutines.delay(5_000)
+                    // A diff or a question on screen is silent by design. The user
+                    // may read it for minutes; killing the run then would throw
+                    // away the change they were about to approve, so the idle
+                    // clock is restarted while a human is deciding.
+                    if (waits.waiting) {
+                        lastEventAt = System.currentTimeMillis()
+                        continue
+                    }
                     val idle = System.currentTimeMillis() - lastEventAt
                     if (idle > com.personalaiagent.core.AppConstants.RUN_STALL_TIMEOUT_MS) {
                         stalled = true

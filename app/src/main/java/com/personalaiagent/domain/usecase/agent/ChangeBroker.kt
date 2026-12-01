@@ -34,6 +34,7 @@ data class PendingChange(
 @Singleton
 class ChangeBroker @Inject constructor(
     private val settings: SettingsRepository,
+    private val waits: UserWaits = UserWaits(),
 ) {
 
     private val _pending = MutableStateFlow<PendingChange?>(null)
@@ -56,11 +57,18 @@ class ChangeBroker @Inject constructor(
                 path = path,
                 diff = Diffs.compute(before, after),
             )
+            // While this waits, the run watchdog must not treat the silence as a
+            // stalled request: the delay is the user reading the diff.
             val approved = try {
-                withTimeout(TIMEOUT_MS) { deferred.await() }
-            } catch (timeout: TimeoutCancellationException) {
-                false
+                waits.hold {
+                    try {
+                        withTimeout(TIMEOUT_MS) { deferred.await() }
+                    } catch (timeout: TimeoutCancellationException) {
+                        false
+                    }
+                }
             } finally {
+                // Also on cancellation (the user stopped the run while deciding).
                 _pending.value = null
                 waiter = null
             }

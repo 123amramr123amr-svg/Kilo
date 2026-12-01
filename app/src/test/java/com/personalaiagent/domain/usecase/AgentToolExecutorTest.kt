@@ -403,4 +403,18 @@ class AgentToolExecutorTest {
         assertEquals(ProjectMemory.FILE_NAME, checkpoints.entries.single().path)
         assertNull(checkpoints.entries.single().before)
     }
+
+    @Test
+    fun `a tool that throws costs the call, not the whole answer`() = runTest {
+        val device = FakeDeviceControl().apply { throwOnOpen = IllegalStateException("OEM intent exploded") }
+        val executor = testExecutor(workspace = workspace, device = device)
+
+        val result = executor.execute(call(AgentToolCatalog.OPEN_APP, """{"app":"WhatsApp"}"""))
+
+        assertFalse(result.ok)
+        assertTrue(result.output.startsWith("ERROR"))
+        assertTrue(result.output.contains("OEM intent exploded"))
+        // The executor is still usable afterwards.
+        assertTrue(executor.execute(call(AgentToolCatalog.LIST_FILES, "{}")).ok)
+    }
 }

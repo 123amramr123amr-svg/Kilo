@@ -6,8 +6,10 @@ data class DiffLine(
     val oldLine: Int?,
     val newLine: Int?,
     val text: String,
+    /** For [Kind.SKIPPED]: how many unchanged lines were left out here. */
+    val hidden: Int = 0,
 ) {
-    enum class Kind { CONTEXT, ADDED, REMOVED }
+    enum class Kind { CONTEXT, ADDED, REMOVED, SKIPPED }
 }
 
 /** What changed in one file, ready for a preview. */
@@ -36,6 +38,13 @@ data class FileDiff(
 object Diffs {
 
     const val MAX_LINES = 400
+
+    /**
+     * Unchanged lines kept on each side of a change. A file is 90 % context; showing
+     * all of it buries the two lines the user is being asked about.
+     */
+    const val CONTEXT_RADIUS = 3
+
     private const val MAX_MATRIX = 250_000
 
     fun compute(before: String?, after: String?): FileDiff {
@@ -48,13 +57,14 @@ object Diffs {
             return FileDiff(emptyList(), 0, 0, created = created, deleted = deleted)
         }
 
-        val operations = if (oldLines.size.toLong() * newLines.size > MAX_MATRIX) {
+        val aligned = if (oldLines.size.toLong() * newLines.size > MAX_MATRIX) {
             // Too different to align: show it as a replacement, which is honest.
             oldLines.map { DiffLine(DiffLine.Kind.REMOVED, null, null, it) } +
                 newLines.map { DiffLine(DiffLine.Kind.ADDED, null, null, it) }
         } else {
             align(oldLines, newLines)
         }
+        val operations = collapseContext(aligned)
 
         val added = operations.count { it.kind == DiffLine.Kind.ADDED }
         val removed = operations.count { it.kind == DiffLine.Kind.REMOVED }
@@ -66,6 +76,41 @@ object Diffs {
             deleted = deleted,
             truncated = operations.size > MAX_LINES,
         )
+    }
+
+    /**
+     * Keeps [CONTEXT_RADIUS] unchanged lines around each change and folds the rest
+     * into a [DiffLine.Kind.SKIPPED] row, so a two-line edit in a 900-line file is a
+     * two-line change with a "… 890 unchanged lines" row instead of a wall of text.
+     */
+    private fun collapseContext(lines: List<DiffLine>): List<DiffLine> {
+        val kept = ArrayList<DiffLine>(lines.size)
+        var index = 0
+        while (index < lines.size) {
+            if (lines[index].kind != DiffLine.Kind.CONTEXT) {
+                kept += lines[index]
+                index++
+                continue
+            }
+            val start = index
+            while (index < lines.size && lines[index].kind == DiffLine.Kind.CONTEXT) index++
+            val run = lines.subList(start, index)
+            if (run.size <= CONTEXT_RADIUS * 2 + 1) {
+                kept += run
+            } else {
+                kept += run.take(CONTEXT_RADIUS)
+                val hidden = run.size - CONTEXT_RADIUS * 2
+                kept += DiffLine(
+                    kind = DiffLine.Kind.SKIPPED,
+                    oldLine = run[CONTEXT_RADIUS].oldLine,
+                    newLine = run[CONTEXT_RADIUS].newLine,
+                    text = "",
+                    hidden = hidden,
+                )
+                kept += run.takeLast(CONTEXT_RADIUS)
+            }
+        }
+        return kept
     }
 
     /** `""` is zero lines, and a trailing newline does not invent an empty one. */

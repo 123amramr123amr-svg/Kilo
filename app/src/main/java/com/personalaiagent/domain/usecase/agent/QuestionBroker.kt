@@ -27,7 +27,9 @@ data class PendingQuestion(
  * has to decide on its own.
  */
 @Singleton
-class QuestionBroker @Inject constructor() {
+class QuestionBroker @Inject constructor(
+    private val waits: UserWaits = UserWaits(),
+) {
 
     private val _pending = MutableStateFlow<PendingQuestion?>(null)
     val pending: StateFlow<PendingQuestion?> = _pending.asStateFlow()
@@ -49,11 +51,17 @@ class QuestionBroker @Inject constructor() {
             question = question.trim(),
             options = options.filter { it.isNotBlank() }.take(4),
         )
+        // A question can be on screen for minutes; the watchdog waits with it.
         val answer = try {
-            withTimeout(timeoutMillis) { deferred.await() }
-        } catch (timeout: TimeoutCancellationException) {
-            null
+            waits.hold {
+                try {
+                    withTimeout(timeoutMillis) { deferred.await() }
+                } catch (timeout: TimeoutCancellationException) {
+                    null
+                }
+            }
         } finally {
+            // Also on cancellation (the run was stopped while the dialog was open).
             _pending.value = null
             waiter = null
         }

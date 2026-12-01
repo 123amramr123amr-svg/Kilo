@@ -102,6 +102,29 @@ class FileCheckpointStoreTest {
     }
 
     @Test
+    fun `a corrupt log loads as empty instead of crashing`() = runTest {
+        val file = File(Files.createTempDirectory("cp").toFile(), "checkpoints.json")
+        file.writeText("{not json at all")
+        val store = store(file)
+
+        assertTrue(store.recent().isEmpty())
+        // And it repairs itself on the next write.
+        store.record("write_file", "a.txt", null, "one")
+        assertEquals(1, store(file).recent().size)
+    }
+
+    @Test
+    fun `writing the log leaves no temp file behind`() = runTest {
+        val dir = Files.createTempDirectory("cp").toFile()
+        val file = File(dir, "checkpoints.json")
+        val store = store(file)
+        store.record("write_file", "a.txt", null, "one")
+
+        assertTrue(file.isFile)
+        assertFalse(File(file.path + ".tmp").exists())
+    }
+
+    @Test
     fun `restoring an unknown id fails instead of doing something random`() = runTest {
         val store = store()
         store.record("write_file", "a.txt", null, "one")

@@ -344,7 +344,11 @@ class AgentToolExecutor @Inject constructor(
     /** Executes one tool call and returns a compact, model-friendly result. */
     suspend fun execute(call: ToolCall, context: ToolContext = ToolContext()): ToolResult {
         val args = parseArguments(call.arguments)
-        val outcome: Outcome<String> = when (call.name) {
+        // One misbehaving tool (a provider that throws instead of returning an
+        // Outcome, an OEM ActivityNotFoundException) must cost this tool call, not
+        // the whole answer: the model gets the real cause and can adapt.
+        val outcome: Outcome<String> = try {
+            when (call.name) {
             AgentToolCatalog.LIST_FILES -> withPath(argumentString(args, "path")) { listFiles(it) }
             AgentToolCatalog.READ_FILE -> withPath(argumentString(args, "path")) {
                 readFile(
@@ -392,6 +396,16 @@ class AgentToolExecutor @Inject constructor(
             AgentToolCatalog.OPEN_URL -> device.openUrl(argumentString(args, "url"))
             AgentToolCatalog.GENERATE_IMAGE -> generateImage(args, context)
             else -> Outcome.Failure(com.personalaiagent.core.AppError.InvalidInput("unknown_tool"))
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Outcome.Failure(
+                AppError.Unknown(
+                    error.message?.takeIf { it.isNotBlank() }
+                        ?: (error.javaClass.simpleName + " while running " + call.name),
+                ),
+            )
         }
 
         return when (outcome) {

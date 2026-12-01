@@ -198,6 +198,9 @@ interface SettingsRepository {
     suspend fun setReviewRequests(enabled: Boolean)
     suspend fun setShowAgentActivity(enabled: Boolean)
 
+    /** Switches the chat between one model and the team of roles. */
+    suspend fun setTeamMode(enabled: Boolean)
+
     /** When true the agent writes without asking for a diff approval first. */
     suspend fun setAutoApproveEdits(enabled: Boolean)
 

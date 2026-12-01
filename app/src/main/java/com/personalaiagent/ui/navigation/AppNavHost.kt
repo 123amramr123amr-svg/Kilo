@@ -64,6 +64,8 @@ import com.personalaiagent.ui.screens.providers.ProviderEditScreen
 import com.personalaiagent.ui.screens.providers.ProvidersScreen
 import com.personalaiagent.ui.screens.settings.SettingsScreen
 import com.personalaiagent.ui.screens.tasks.TaskDetailScreen
+import com.personalaiagent.ui.screens.team.TeamRoleEditScreen
+import com.personalaiagent.ui.screens.team.TeamScreen
 import com.personalaiagent.ui.screens.tasks.TaskLogScreen
 import com.personalaiagent.ui.screens.voice.VoiceScreen
 import com.personalaiagent.ui.screens.workspace.WorkspaceScreen
@@ -215,6 +217,7 @@ fun AppNavHost(
                         onAddProvider = { navController.navigate(Routes.providerEdit(null)) },
                         onEditProvider = { id -> navController.navigate(Routes.providerEdit(id)) },
                         onOpenModels = { navController.navigate(Routes.MODELS) { launchSingleTop = true } },
+                        onOpenTeam = { navController.navigate(Routes.TEAM) },
                     )
                 }
 
@@ -241,12 +244,37 @@ fun AppNavHost(
                         onOpenTaskLog = { navController.navigate(Routes.TASKS) },
                         onOpenAccount = { navController.navigate(Routes.ACCOUNT) },
                         onOpenModels = { navController.navigate(Routes.MODELS) { launchSingleTop = true } },
+                        onOpenTeam = { navController.navigate(Routes.TEAM) },
                         onOpenWorkspace = { navController.navigate(Routes.WORKSPACE) },
                     )
                 }
 
                 composable(Routes.WORKSPACE) {
                     WorkspaceScreen(onBack = { navController.popBackStack() })
+                }
+
+                composable(Routes.TEAM) {
+                    TeamScreen(
+                        onBack = { navController.popBackStack() },
+                        onAddRole = { navController.navigate(Routes.teamRole(null)) },
+                        onEditRole = { roleId -> navController.navigate(Routes.teamRole(roleId)) },
+                    )
+                }
+
+                composable(
+                    route = Routes.TEAM_ROLE_EDIT,
+                    arguments = listOf(
+                        navArgument("roleId") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                    ),
+                ) {
+                    TeamRoleEditScreen(
+                        onDone = { navController.popBackStack() },
+                        onBack = { navController.popBackStack() },
+                    )
                 }
 
                 composable(Routes.ACCOUNT) {

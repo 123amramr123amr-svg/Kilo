@@ -9,6 +9,7 @@ import com.personalaiagent.domain.model.ThemeMode
 import com.personalaiagent.domain.repository.ModelRepository
 import com.personalaiagent.domain.repository.ProviderRepository
 import com.personalaiagent.domain.repository.SettingsRepository
+import com.personalaiagent.domain.repository.TeamRepository
 import com.personalaiagent.core.AppError
 import com.personalaiagent.core.Outcome
 import com.personalaiagent.domain.usecase.agent.ProjectMemory
@@ -31,6 +32,9 @@ data class SettingsUiState(
     val defaultModel: AiModel? = null,
     val modelCount: Int = 0,
     val providerCount: Int = 0,
+    /** Roles configured, and how many of them can actually run. */
+    val teamCount: Int = 0,
+    val teamReady: Int = 0,
     /** Bundled + user skills; the agent loads them on demand. */
     val skills: List<Skill> = emptyList(),
     /** The `AURA.md` editor. */
@@ -47,6 +51,7 @@ class SettingsViewModel @Inject constructor(
     providerRepository: ProviderRepository,
     private val skills: SkillSource,
     private val projectMemory: ProjectMemory,
+    teamRepository: TeamRepository,
 ) : ViewModel() {
 
     private fun reloadSkills() {
@@ -76,6 +81,17 @@ class SettingsViewModel @Inject constructor(
 
     init {
         reloadSkills()
+        viewModelScope.launch {
+            runCatching { teamRepository.ensureSeeded() }
+            teamRepository.observeRoles().collect { roles ->
+                _uiState.update {
+                    it.copy(
+                        teamCount = roles.size,
+                        teamReady = roles.count { role -> role.enabled && role.isReady },
+                    )
+                }
+            }
+        }
         viewModelScope.launch {
             combine(
                 settingsRepository.settings,

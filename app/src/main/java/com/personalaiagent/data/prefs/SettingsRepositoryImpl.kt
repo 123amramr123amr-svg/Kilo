@@ -86,6 +86,10 @@ class SettingsRepositoryImpl(
         dataStore.edit { it[KEY_AGENT_ACTIVITY] = enabled }
     }
 
+    override suspend fun setTeamMode(enabled: Boolean) {
+        dataStore.edit { it[KEY_TEAM_MODE] = enabled }
+    }
+
     override suspend fun setAutoApproveEdits(enabled: Boolean) {
         dataStore.edit { it[KEY_AUTO_APPROVE] = enabled }
     }
@@ -117,6 +121,7 @@ class SettingsRepositoryImpl(
         reviewRequests = this[KEY_REVIEW_REQUESTS] ?: false,
         autoApproveEdits = this[KEY_AUTO_APPROVE] ?: false,
         showAgentActivity = this[KEY_AGENT_ACTIVITY] ?: true,
+        teamMode = this[KEY_TEAM_MODE] ?: false,
         pinnedConversations = this[KEY_PINNED_CONVERSATIONS]
             ?.split(SEPARATOR)
             ?.filter { it.isNotBlank() }
@@ -140,6 +145,7 @@ class SettingsRepositoryImpl(
         val KEY_WORKSPACE_NAME = stringPreferencesKey("workspace_name")
         val KEY_AGENT_TOOLS = booleanPreferencesKey("agent_file_tools")
         val KEY_AGENT_ACTIVITY = booleanPreferencesKey("agent_activity")
+        val KEY_TEAM_MODE = booleanPreferencesKey("team_mode")
         val KEY_AUTO_APPROVE = booleanPreferencesKey("auto_approve_edits")
         val KEY_REVIEW_REQUESTS = booleanPreferencesKey("review_requests")
         val KEY_PINNED_CONVERSATIONS = stringPreferencesKey("pinned_conversations")

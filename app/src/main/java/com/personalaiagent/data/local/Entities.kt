@@ -124,3 +124,20 @@ data class TaskStepEntity(
     val finishedAt: Long? = null,
     val detail: String? = null,
 )
+
+/**
+ * One agent of the team. The key is **not** here: it lives in the encrypted
+ * credential store under `team:<id>`, so a database dump never leaks it.
+ */
+@Entity(tableName = "team_roles")
+data class TeamRoleEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val emoji: String,
+    val instructions: String,
+    val kind: String,
+    val baseUrl: String,
+    val modelId: String,
+    val enabled: Boolean = true,
+    val position: Int = 0,
+)

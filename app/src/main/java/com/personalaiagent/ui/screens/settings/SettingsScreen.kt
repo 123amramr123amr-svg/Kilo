@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
@@ -75,6 +76,7 @@ fun SettingsScreen(
     onOpenAccount: () -> Unit,
     onOpenModels: () -> Unit,
     onOpenWorkspace: () -> Unit,
+    onOpenTeam: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -148,6 +150,21 @@ fun SettingsScreen(
                     onClick = onOpenProviders,
                     trailing = {
                         Tag(text = "${state.providerCount}", color = BrandCyan)
+                    },
+                )
+                com.personalaiagent.ui.components.Divider()
+                // The team: a different model, key and URL per role.
+                SettingsRow(
+                    icon = Icons.Rounded.Groups,
+                    title = stringResource(R.string.settings_team),
+                    subtitle = stringResource(R.string.team_subtitle),
+                    onClick = onOpenTeam,
+                    trailing = {
+                        Tag(
+                            text = "${state.teamReady}/${state.teamCount}",
+                            color = if (state.teamReady > 0) BrandSuccess
+                            else MaterialTheme.colorScheme.error,
+                        )
                     },
                 )
                 com.personalaiagent.ui.components.Divider()

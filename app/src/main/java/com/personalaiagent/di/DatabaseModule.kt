@@ -9,6 +9,7 @@ import com.personalaiagent.data.local.MessageDao
 import com.personalaiagent.data.local.ModelDao
 import com.personalaiagent.data.local.ProviderDao
 import com.personalaiagent.data.local.TaskDao
+import com.personalaiagent.data.local.TeamRoleDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -24,6 +25,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, AppConstants.DATABASE_NAME)
+            .addMigrations(AppDatabase.MIGRATION_1_2)
             .build()
 
     @Provides
@@ -40,4 +42,7 @@ object DatabaseModule {
 
     @Provides
     fun provideTaskDao(database: AppDatabase): TaskDao = database.taskDao()
+
+    @Provides
+    fun provideTeamRoleDao(database: AppDatabase): TeamRoleDao = database.teamRoleDao()
 }

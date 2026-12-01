@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Memory
@@ -133,6 +135,8 @@ import com.personalaiagent.domain.usecase.agent.Checkpoint
 import com.personalaiagent.domain.usecase.agent.DiffLine
 import com.personalaiagent.domain.usecase.agent.PendingChange
 import com.personalaiagent.domain.usecase.agent.PendingQuestion
+import com.personalaiagent.domain.usecase.agent.TeamStageStatus
+import com.personalaiagent.domain.usecase.agent.TeamStageUi
 import com.personalaiagent.domain.usecase.agent.ToolActivityUi
 import com.personalaiagent.domain.model.AiModel
 import kotlinx.coroutines.launch
@@ -351,6 +355,16 @@ fun ChatScreen(
             }
         }
 
+        // The team's map: who is working now, what each role produced, and what
+        // it cost. Collapsible, and it stays after the run so the answer can be
+        // traced back to the role that wrote it.
+        TeamPanel(
+            stages = state.team,
+            running = state.isGenerating,
+            expanded = state.teamExpanded,
+            onToggle = viewModel::toggleTeamDetails,
+        )
+
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 state.isLoading -> LoadingState(
@@ -358,7 +372,7 @@ fun ChatScreen(
                     modifier = Modifier.align(Alignment.Center),
                 )
 
-                !state.hasProviders -> SetupProvidersCard(
+                !state.hasProviders && !state.teamMode -> SetupProvidersCard(
                     onOpenProviders = onOpenProviders,
                     modifier = Modifier.align(Alignment.Center),
                 )
@@ -461,6 +475,7 @@ fun ChatScreen(
             },
             onRemoveAttachment = viewModel::removeAttachment,
             onToggleReview = viewModel::toggleReviewFirst,
+            onToggleTeam = viewModel::toggleTeam,
         )
     }
 
@@ -609,6 +624,189 @@ private fun EmptyChatState(
  * opens the model's own reasoning, the plan, and every tool call with what went in
  * and what came back. It can be hidden for good from here or from Settings.
  */
+
+/**
+ * The team's map for the current request: who is working now, what each role
+ * handed over, and what it cost. It stays on screen after the run so an answer
+ * can always be traced back to the role that wrote it.
+ */
+@Composable
+private fun TeamPanel(
+    stages: List<TeamStageUi>,
+    running: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    if (stages.isEmpty()) return
+    val done = stages.count { it.status == TeamStageStatus.DONE }
+    val tokens = stages.sumOf { it.tokens }
+    val delivered = stages.lastOrNull { it.status == TeamStageStatus.DONE }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggle),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Rounded.Groups,
+                    contentDescription = null,
+                    tint = BrandCyan,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.team_panel_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (running || delivered == null) {
+                            stringResource(R.string.chat_running_background)
+                        } else {
+                            stringResource(
+                                R.string.team_last_delivered,
+                                "${delivered.emoji} ${delivered.name}",
+                            )
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = "$done/${stages.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (tokens > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.team_panel_tokens, tokens.toString()),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = stringResource(
+                        if (expanded) R.string.team_panel_hide else R.string.team_panel_details,
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+
+            Spacer(Modifier.height(7.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                stages.forEach { stage -> TeamStageChip(stage) }
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column {
+                    stages.forEach { stage -> TeamStageDetail(stage) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamStageChip(stage: TeamStageUi) {
+    val color = when (stage.status) {
+        TeamStageStatus.WAITING -> MaterialTheme.colorScheme.onSurfaceVariant
+        TeamStageStatus.RUNNING -> BrandWarning
+        TeamStageStatus.DONE -> BrandSuccess
+        TeamStageStatus.FAILED -> MaterialTheme.colorScheme.error
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.13f))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = stage.emoji, fontSize = 11.sp)
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = stage.name,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            maxLines = 1,
+        )
+        if (stage.status == TeamStageStatus.RUNNING) {
+            Spacer(Modifier.width(5.dp))
+            CircularProgressIndicator(
+                strokeWidth = 1.5.dp,
+                color = color,
+                modifier = Modifier.size(10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TeamStageDetail(stage: TeamStageUi) {
+    val label = when (stage.status) {
+        TeamStageStatus.WAITING -> stringResource(R.string.team_panel_stage_waiting)
+        TeamStageStatus.RUNNING -> stringResource(R.string.team_panel_stage_running)
+        TeamStageStatus.DONE -> stringResource(R.string.team_panel_stage_done)
+        TeamStageStatus.FAILED -> stringResource(R.string.team_panel_stage_failed)
+    }
+    Column(modifier = Modifier.padding(top = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "${stage.emoji} ${stage.name}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (stage.tokens > 0) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.team_panel_tokens, stage.tokens.toString()),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        val body = stage.error ?: stage.summary.ifBlank { stage.text }
+        if (body.isNotBlank()) {
+            Text(
+                text = body.take(300),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (stage.error != null) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun AgentActivityPanel(
     activities: List<ToolActivityUi>,
@@ -1200,6 +1398,7 @@ private fun Composer(
     onAttach: () -> Unit,
     onRemoveAttachment: (Int) -> Unit,
     onToggleReview: () -> Unit,
+    onToggleTeam: () -> Unit,
 ) {
     var modelMenu by remember { mutableStateOf(false) }
 
@@ -1213,7 +1412,7 @@ private fun Composer(
             // a second row of controls and then the field — three bands tall, each
             // with its own pill sizes. The active model and the review switch live
             // here, and everything else moved into the single rounded field.
-            if (state.models.isNotEmpty() || state.reviewFirst) {
+            if (state.models.isNotEmpty() || state.reviewFirst || state.teamRoles.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1312,6 +1511,46 @@ private fun Composer(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                        }
+                        // The switch the brief asked for: route this message through
+                        // the team instead of the single model.
+                        if (state.teamRoles.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onToggleTeam)
+                                    .background(
+                                        if (state.teamMode) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Groups,
+                                    contentDescription = null,
+                                    tint = if (state.teamMode) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.chat_team_toggle),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (state.teamMode) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "${state.teamReady}/${state.teamRoles.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
                         }
                         Row(
                             modifier = Modifier

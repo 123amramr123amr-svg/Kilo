@@ -331,3 +331,31 @@ interface TaskDao {
     @Query("DELETE FROM task_steps")
     suspend fun clearSteps()
 }
+
+@Dao
+interface TeamRoleDao {
+
+    @Query("SELECT * FROM team_roles ORDER BY position ASC, id ASC")
+    fun observeAll(): Flow<List<TeamRoleEntity>>
+
+    @Query("SELECT * FROM team_roles ORDER BY position ASC, id ASC")
+    suspend fun getAll(): List<TeamRoleEntity>
+
+    @Query("SELECT * FROM team_roles WHERE id = :id")
+    suspend fun getById(id: String): TeamRoleEntity?
+
+    @Query("SELECT COUNT(*) FROM team_roles")
+    suspend fun count(): Int
+
+    @Upsert
+    suspend fun upsert(entity: TeamRoleEntity)
+
+    @Query("DELETE FROM team_roles WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("UPDATE team_roles SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: String, enabled: Boolean)
+
+    @Query("UPDATE team_roles SET position = :position WHERE id = :id")
+    suspend fun setPosition(id: String, position: Int)
+}

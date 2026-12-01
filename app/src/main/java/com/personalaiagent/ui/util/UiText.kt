@@ -18,6 +18,8 @@ fun appErrorText(error: AppError): String = when (error) {
         "key" -> stringResource(R.string.providers_error_key)
         "empty" -> stringResource(R.string.error_empty_message)
         "rules_too_long" -> stringResource(R.string.rules_too_long)
+        "role_model" -> stringResource(R.string.team_error_model)
+        "team_no_attachments" -> stringResource(R.string.team_error_attachments)
         "malformed_backup", "unsupported_version" ->
             stringResource(R.string.backup_import_failed, error.reason)
         else -> stringResource(R.string.error_unknown)
@@ -43,6 +45,8 @@ fun appErrorText(error: AppError): String = when (error) {
         "agent_round_limit" -> stringResource(R.string.error_tool_limit)
         "workspace_permission_denied" -> stringResource(R.string.workspace_no_permission)
         "not_found" -> stringResource(R.string.state_empty)
+        "no_team_roles" -> stringResource(R.string.team_error_empty)
+        "team_not_configured" -> stringResource(R.string.team_error_not_configured)
         "attachment_failed", "unreadable", "unsupported_type" ->
             stringResource(R.string.attachment_failed)
         "attachment_empty" -> stringResource(R.string.attachment_empty)

@@ -4,6 +4,7 @@ import com.personalaiagent.data.repository.ChatRepositoryImpl
 import com.personalaiagent.data.repository.ModelRepositoryImpl
 import com.personalaiagent.data.repository.ProviderRepositoryImpl
 import com.personalaiagent.data.repository.TaskRepositoryImpl
+import com.personalaiagent.data.repository.TeamRepositoryImpl
 import com.personalaiagent.data.remote.RemoteImageGeneration
 import com.personalaiagent.data.workspace.SafWorkspaceRepository
 import com.personalaiagent.domain.usecase.agent.AssetSkillLibrary
@@ -19,6 +20,7 @@ import com.personalaiagent.domain.repository.ChatRepository
 import com.personalaiagent.domain.repository.ModelRepository
 import com.personalaiagent.domain.repository.ProviderRepository
 import com.personalaiagent.domain.repository.TaskRepository
+import com.personalaiagent.domain.repository.TeamRepository
 import com.personalaiagent.domain.repository.WorkspaceRepository
 import dagger.Binds
 import dagger.Provides
@@ -47,6 +49,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindTaskRepository(impl: TaskRepositoryImpl): TaskRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTeamRepository(impl: TeamRepositoryImpl): TeamRepository
 
     @Binds
     @Singleton

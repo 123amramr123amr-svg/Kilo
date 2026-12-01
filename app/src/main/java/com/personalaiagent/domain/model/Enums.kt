@@ -45,6 +45,9 @@ enum class TaskStepName {
     PERSIST_MESSAGE,
     /** One entry per tool the agent executed against the phone workspace. */
     EXECUTE_TOOL,
+
+    /** One entry per agent role in a team run. */
+    TEAM_ROLE,
 }
 
 enum class ModelCapability { TEXT, VISION, TOOLS, REASONING, CODE }

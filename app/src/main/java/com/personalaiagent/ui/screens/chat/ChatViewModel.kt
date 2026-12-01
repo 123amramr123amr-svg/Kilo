@@ -17,6 +17,8 @@ import com.personalaiagent.domain.repository.ChatRepository
 import com.personalaiagent.domain.repository.ModelRepository
 import com.personalaiagent.domain.repository.ProviderRepository
 import com.personalaiagent.domain.repository.SettingsRepository
+import com.personalaiagent.domain.repository.TeamRepository
+import com.personalaiagent.domain.model.TeamRole
 import com.personalaiagent.domain.usecase.ReviewDraftUseCase
 import com.personalaiagent.domain.usecase.agent.AgentRunController
 import com.personalaiagent.domain.usecase.agent.ChangeBroker
@@ -26,6 +28,7 @@ import com.personalaiagent.domain.usecase.agent.PendingChange
 import com.personalaiagent.domain.usecase.agent.PendingQuestion
 import com.personalaiagent.domain.usecase.agent.QuestionBroker
 import com.personalaiagent.domain.usecase.agent.RetryNotice
+import com.personalaiagent.domain.usecase.agent.TeamStageUi
 import com.personalaiagent.domain.usecase.agent.ToolActivityUi
 import com.personalaiagent.platform.AttachmentLoader
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -93,9 +96,19 @@ data class ChatUiState(
     val showModelPicker: Boolean = false,
     /** true when confirming the sheet must start a fresh conversation. */
     val pickerStartsNewChat: Boolean = false,
+    /** Chat → team of roles instead of one model. Off by default. */
+    val teamMode: Boolean = false,
+    /** The team as configured, for the composer chip and the panel labels. */
+    val teamRoles: List<TeamRole> = emptyList(),
+    /** How many enabled roles have a key, a URL and a model. */
+    val teamReady: Int = 0,
+    /** The stages of the current (or last) team run. */
+    val team: List<TeamStageUi> = emptyList(),
+    /** Whether the stage details are open in the panel. */
+    val teamExpanded: Boolean = false,
 ) {
     val canSend: Boolean get() = (input.isNotBlank() || attachments.isNotEmpty()) &&
-        activeModel != null && !isGenerating && !isReviewing
+        (activeModel != null || teamMode) && !isGenerating && !isReviewing
 }
 
 sealed interface ChatEvent {
@@ -121,6 +134,7 @@ class ChatViewModel @Inject constructor(
     private val questions: QuestionBroker,
     private val changes: ChangeBroker,
     private val checkpoints: CheckpointStore,
+    private val teamRepository: TeamRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -142,6 +156,27 @@ class ChatViewModel @Inject constructor(
         observeModels(settingsRepository)
         observeProviders()
         observeRun()
+        observeTeam()
+    }
+
+    /** The team list, and whether the chat is routed through it. */
+    private fun observeTeam() {
+        viewModelScope.launch {
+            teamRepository.ensureSeeded()
+            combine(
+                teamRepository.observeRoles(),
+                settingsRepository.settings,
+            ) { roles, settings -> roles to settings.teamMode }
+                .collect { (roles, teamMode) ->
+                    _uiState.update {
+                        it.copy(
+                            teamRoles = roles,
+                            teamReady = roles.count { role -> role.enabled && role.isReady },
+                            teamMode = teamMode,
+                        )
+                    }
+                }
+        }
     }
 
     /** The `question` tool really waits, so the dialog has to follow the broker. */
@@ -313,6 +348,7 @@ class ChatViewModel @Inject constructor(
                         reasoningText = run.reasoningText,
                         plan = run.plan.ifEmpty { it.plan },
                         retry = run.retry,
+                        team = run.team ?: it.team,
                         error = run.error ?: it.error,
                     )
                 }
@@ -345,6 +381,25 @@ class ChatViewModel @Inject constructor(
     fun setActivityVisible(visible: Boolean) {
         _uiState.update { it.copy(showActivity = visible) }
         viewModelScope.launch { settingsRepository.setShowAgentActivity(visible) }
+    }
+
+    /**
+     * The team toggle lives in the composer and is remembered. Turning it on with
+     * no usable role would only fail one send later, so it refuses with the real
+     * reason instead — a dead toggle is worse than an honest one.
+     */
+    fun toggleTeam() {
+        val next = !_uiState.value.teamMode
+        if (next && _uiState.value.teamReady == 0) {
+            _uiState.update { it.copy(error = AppError.Unknown("team_not_configured")) }
+            return
+        }
+        _uiState.update { it.copy(teamMode = next, error = null) }
+        viewModelScope.launch { settingsRepository.setTeamMode(next) }
+    }
+
+    fun toggleTeamDetails() {
+        _uiState.update { it.copy(teamExpanded = !it.teamExpanded) }
     }
 
     fun toggleReviewFirst() {
@@ -402,8 +457,18 @@ class ChatViewModel @Inject constructor(
         if (state.isGenerating || state.isReviewing) return
         val text = state.input.trim()
         if (text.isEmpty() && state.attachments.isEmpty()) return
-        if (state.activeModel == null) {
+        if (!state.teamMode && state.activeModel == null) {
             _uiState.update { it.copy(error = AppError.NoModel) }
+            return
+        }
+        if (state.teamMode) {
+            // Roles have their own prompt and their own tools; the draft-review
+            // round trip belongs to the single model, not to the pipeline.
+            if (state.attachments.isNotEmpty()) {
+                _uiState.update { it.copy(error = AppError.InvalidInput("team_no_attachments")) }
+                return
+            }
+            executeTeam(text)
             return
         }
         if (text.isEmpty()) {
@@ -519,6 +584,8 @@ class ChatViewModel @Inject constructor(
                 toolActivity = emptyList(),
                 plan = emptyList(),
                 attachments = emptyList(),
+                team = emptyList(),
+                teamExpanded = false,
             )
         }
     }
@@ -547,6 +614,8 @@ class ChatViewModel @Inject constructor(
                 retry = null,
                 reasoningText = "",
                 attachments = emptyList(),
+                team = emptyList(),
+                teamExpanded = false,
             )
         }
     }
@@ -572,9 +641,45 @@ class ChatViewModel @Inject constructor(
     }
 
     fun retryLastMessage() {
-        val lastUser = _uiState.value.messages.lastOrNull { it.role == MessageRole.USER } ?: return
-        if (_uiState.value.isGenerating) return
-        execute(lastUser.content, plan = emptyList())
+        val state = _uiState.value
+        val lastUser = state.messages.lastOrNull { it.role == MessageRole.USER } ?: return
+        if (state.isGenerating) return
+        // Retrying a team answer must go back through the team, not one model.
+        if (state.teamMode) {
+            executeTeam(lastUser.content)
+        } else {
+            execute(lastUser.content, plan = emptyList())
+        }
+    }
+
+    /** Starts the pipeline. The controller owns the run, exactly as for one model. */
+    private fun executeTeam(text: String) {
+        followLatestConversation = true
+        _uiState.update {
+            it.copy(
+                input = "",
+                isGenerating = true,
+                error = null,
+                streamingText = "",
+                streamingMessageId = null,
+                toolActivity = emptyList(),
+                team = emptyList(),
+                teamExpanded = true,
+                retry = null,
+                attachments = emptyList(),
+            )
+        }
+        val started = runController.start(
+            conversationId = conversationId.value,
+            text = text,
+            modelId = null,
+            plan = emptyList(),
+            attachments = emptyList(),
+            team = true,
+        )
+        if (!started) {
+            _uiState.update { it.copy(isGenerating = false, streamingText = "") }
+        }
     }
 
     private fun execute(text: String, plan: List<String>) {

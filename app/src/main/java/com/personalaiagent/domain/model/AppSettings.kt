@@ -27,6 +27,11 @@ data class AppSettings(
     val autoApproveEdits: Boolean = false,
     /** Show the live "what is the agent doing" panel in the chat. */
     val showAgentActivity: Boolean = true,
+    /**
+     * Route each message through the team of roles instead of one model.
+     * Off by default: it costs one call per role, so it is opt-in.
+     */
+    val teamMode: Boolean = false,
     /** Conversations the user pinned to the top of the history list. */
     val pinnedConversations: Set<String> = emptySet(),
 ) {

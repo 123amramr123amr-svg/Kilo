@@ -14,7 +14,7 @@ fun appErrorText(error: AppError): String = when (error) {
     is AppError.InvalidInput -> when (error.reason) {
         "name" -> stringResource(R.string.providers_error_name)
         "url" -> stringResource(R.string.providers_error_url)
-        "insecure_url" -> stringResource(R.string.providers_error_url)
+        "insecure_url" -> stringResource(R.string.providers_error_insecure)
         "key" -> stringResource(R.string.providers_error_key)
         "empty" -> stringResource(R.string.error_empty_message)
         "rules_too_long" -> stringResource(R.string.rules_too_long)

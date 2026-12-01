@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Transport policy for a phone that talks to user-configured AI providers.
+
+  Everything speaks TLS. Before this file existed the app relied on the platform
+  default (cleartext blocked for targetSdk 28+), which meant the validator happily
+  accepted "http://127.0.0.1:11434/v1" for an on-device model server and the call
+  then died at runtime with "Cleartext HTTP traffic not permitted" — a promise the
+  app could not keep.
+
+  So the rule is now explicit and matches ProviderValidator:
+    * https everywhere;
+    * plain http only for a server on this same device (loopback) or the Android
+      emulator's host alias, where no traffic leaves the phone;
+    * a LAN address, however private, is NOT allowed in the clear.
+-->
+<network-security-config>
+
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+
+</network-security-config>

@@ -651,4 +651,9 @@
     <string name="chat_empty_switch_model">تبديل الموديل</string>
     <string name="chat_subtitle_team">فريق · %1$d أدوار</string>
     <string name="tool_export_pdf">تصدير PDF</string>
+    <string name="about_built_by_body">مطوّر التطبيق وصاحبه</string>
+    <string name="about_contact">تواصل معنا</string>
+    <string name="about_contact_no_app">مفيش تطبيق بريد متثبّت على الجهاز. ابعت لنا على:</string>
+    <string name="about_copy_email">نسخ العنوان</string>
+    <string name="providers_error_insecure">http من غير تشفير مسموح بس للخدمة اللي على نفس الجهاز (localhost / 127.0.0.1). لأي عنوان تاني استخدم https.</string>
 </resources>

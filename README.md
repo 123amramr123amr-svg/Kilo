@@ -149,6 +149,7 @@ app/src/test/java/com/personalaiagent/   unit tests
 docs/PHASE1.md                           implementation report & limitations
 docs/PHASE13.md                          the team of agents (roles pipeline)
 docs/PHASE14.md                          code review, 6 fixes, prompt caching, chat polish
+docs/PHASE15.md                          credit + contact, transport and screen security
 ```
 
 ## Security model (summary)
@@ -229,5 +230,16 @@ copy any answer, day dividers with per-message times, model-aware starters in th
 a jump-to-newest pill, a header that says what will answer, and a real PDF writer (`export_pdf`) — A4, page numbers,
 headings, bullets, code blocks and correct Arabic shaping — so “make me a PDF” produces an
 actual PDF instead of an `.html` file. `write_file` now refuses a binary path with the reason
-and the right tool, and the agent says plainly that an APK cannot be built on a phone. The design page from phase 6 lives at
+and the right tool, and the agent says plainly that an APK cannot be built on a phone.
+
+[`docs/PHASE15.md`](docs/PHASE15.md) signs the app with its author — **تم بناؤه من قبل عمرو أحمد · Amr Ahmed**
+in Settings and on the very first screen — and adds **Contact us**
+(a pre-filled mail to `amrahmedssupprt@gmail.com` with version/device lines and an explicit
+"do not send API keys" warning, plus a copy fallback when no mail app exists), and hardens the
+transport: an explicit `network_security_config` (TLS everywhere, plain http only for a server
+on the same phone), one shared URL rule for providers and team roles, no redirects on the HTTP
+client, no plaintext image fetches, `FLAG_SECURE` on the three screens where a key can appear,
+and a lock-screen-hidden run notification.
+
+The design page from phase 6 lives at
 [`design/aura-preview.html`](design/aura-preview.html).

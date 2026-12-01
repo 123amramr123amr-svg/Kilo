@@ -141,6 +141,14 @@ fun OnboardingScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(10.dp))
+        // The credit, on the very first screen the user sees.
+        Text(
+            text = com.personalaiagent.core.AppInfo.BUILT_BY,
+            style = MaterialTheme.typography.labelMedium,
+            color = BrandCyan.copy(alpha = 0.9f),
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

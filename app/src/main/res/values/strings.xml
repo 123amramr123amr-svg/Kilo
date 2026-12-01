@@ -651,4 +651,9 @@
     <string name="chat_empty_switch_model">Switch model</string>
     <string name="chat_subtitle_team">Team of %1$d</string>
     <string name="tool_export_pdf">Exporting a PDF</string>
+    <string name="about_built_by_body">The developer and owner of this app</string>
+    <string name="about_contact">Contact us</string>
+    <string name="about_contact_no_app">No mail app is installed on this device. Write to us at:</string>
+    <string name="about_copy_email">Copy the address</string>
+    <string name="providers_error_insecure">Plain http is only allowed for a server on this phone (localhost / 127.0.0.1). For any other address use https.</string>
 </resources>

@@ -127,15 +127,11 @@ class TeamRoleEditViewModel @Inject constructor(
     private fun validate(): AppError? {
         val state = _uiState.value
         if (state.name.isBlank()) return AppError.InvalidInput("name")
-        val url = state.baseUrl.trim()
-        if (url.isBlank()) return AppError.InvalidInput("url")
-        if (!url.startsWith("https://") && !url.startsWith("http://")) {
-            return AppError.InvalidInput("url")
-        }
-        // A key over plain http travels in the clear on the way to the model.
-        if (!url.startsWith("https://") && !url.contains("localhost") && !url.contains("10.0.2.2")) {
-            return AppError.InvalidInput("insecure_url")
-        }
+        // Same rule as the provider form. The old check was a substring search, so
+        // "http://evil.example/?x=localhost" passed while a real on-device server
+        // at 127.0.0.1 was rejected.
+        com.personalaiagent.domain.usecase.ProviderValidator.validateBaseUrl(state.baseUrl)
+            ?.let { return it }
         if (state.modelId.isBlank()) return AppError.InvalidInput("role_model")
         if (state.keyProblem) return AppError.InvalidInput("key")
         return null

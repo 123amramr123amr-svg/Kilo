@@ -15,6 +15,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Bolt
@@ -43,17 +47,24 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalaiagent.BuildConfig
+import com.personalaiagent.core.AppInfo
+import com.personalaiagent.platform.SupportMail
 import com.personalaiagent.R
 import com.personalaiagent.domain.model.AppLanguage
 import com.personalaiagent.domain.model.ThemeMode
@@ -67,6 +78,7 @@ import com.personalaiagent.ui.theme.BrandCyan
 import com.personalaiagent.ui.theme.BrandPurple
 import com.personalaiagent.ui.theme.BrandSuccess
 import com.personalaiagent.ui.util.appErrorText
+import kotlinx.coroutines.delay
 
 @Composable
 fun SettingsScreen(
@@ -83,6 +95,18 @@ fun SettingsScreen(
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showSkillDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showContactDialog by remember { mutableStateOf(false) }
+    var emailCopied by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+
+    // The tick is a receipt: without it the copy button looks dead.
+    LaunchedEffect(emailCopied) {
+        if (emailCopied) {
+            delay(1_600)
+            emailCopied = false
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         BrandTopBar(
@@ -364,6 +388,47 @@ fun SettingsScreen(
                     onClick = null,
                 )
                 com.personalaiagent.ui.components.Divider()
+                com.personalaiagent.ui.components.Divider()
+                // The credit the owner asked to be in the app itself.
+                SettingsRow(
+                    icon = Icons.Rounded.Badge,
+                    title = AppInfo.BUILT_BY,
+                    subtitle = stringResource(R.string.about_built_by_body),
+                    onClick = null,
+                    iconTint = BrandPurple,
+                )
+                com.personalaiagent.ui.components.Divider()
+                SettingsRow(
+                    icon = Icons.Rounded.Email,
+                    title = stringResource(R.string.about_contact),
+                    subtitle = AppInfo.SUPPORT_EMAIL,
+                    onClick = {
+                        val mail = SupportMail.intent(context)
+                        val opened = mail?.let {
+                            runCatching { context.startActivity(it) }.isSuccess
+                        } ?: false
+                        if (!opened) showContactDialog = true
+                    },
+                    iconTint = BrandCyan,
+                    trailing = {
+                        IconButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(AppInfo.SUPPORT_EMAIL))
+                                emailCopied = true
+                            },
+                        ) {
+                            Icon(
+                                if (emailCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                contentDescription = stringResource(
+                                    if (emailCopied) R.string.chat_copied else R.string.about_copy_email,
+                                ),
+                                tint = if (emailCopied) BrandSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    },
+                )
+                com.personalaiagent.ui.components.Divider()
                 SettingsRow(
                     icon = Icons.Rounded.Security,
                     title = stringResource(R.string.account_no_cloud_title),
@@ -372,7 +437,56 @@ fun SettingsScreen(
                     iconTint = BrandSuccess,
                 )
             }
+
+            Spacer(Modifier.height(18.dp))
+            Text(
+                text = AppInfo.BUILT_BY,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
+    }
+
+    if (showContactDialog) {
+        AlertDialog(
+            onDismissRequest = { showContactDialog = false },
+            title = { Text(stringResource(R.string.about_contact)) },
+            text = {
+                Column {
+                    Text(
+                        text = stringResource(R.string.about_contact_no_app),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = AppInfo.SUPPORT_EMAIL,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(AppInfo.SUPPORT_EMAIL))
+                        emailCopied = true
+                        showContactDialog = false
+                    },
+                ) {
+                    Text(stringResource(R.string.about_copy_email))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showContactDialog = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.large,
+        )
     }
 
     if (showSkillDialog) {

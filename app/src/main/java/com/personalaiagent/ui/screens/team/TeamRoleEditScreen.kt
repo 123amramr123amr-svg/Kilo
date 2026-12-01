@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalaiagent.R
+import com.personalaiagent.ui.util.SecureScreen
 import com.personalaiagent.domain.model.ProviderKind
 import com.personalaiagent.domain.model.TeamRole
 import com.personalaiagent.ui.components.BrandTopBar
@@ -68,6 +69,8 @@ fun TeamRoleEditScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showKey by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // A role has its own key; the same screenshot rule applies.
+    SecureScreen()
 
     LaunchedEffect(state.saved, state.deleted) {
         if (state.saved || state.deleted) onDone()

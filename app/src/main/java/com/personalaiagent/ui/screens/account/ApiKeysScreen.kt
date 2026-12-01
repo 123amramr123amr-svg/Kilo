@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalaiagent.R
+import com.personalaiagent.ui.util.SecureScreen
 import com.personalaiagent.domain.model.Provider
 import com.personalaiagent.ui.components.BrandTopBar
 import com.personalaiagent.ui.components.ConfirmDialog
@@ -58,6 +59,8 @@ fun ApiKeysScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val savedMessage = stringResource(R.string.api_keys_saved)
+    // Keys live on this screen: no recents thumbnail, no screen recording.
+    SecureScreen()
     val deletedMessage = stringResource(R.string.providers_key_deleted)
 
     LaunchedEffect(Unit) {

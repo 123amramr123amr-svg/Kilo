@@ -126,6 +126,7 @@ A4 بصفحات مرقّمة، عناوين، نقط، بلوكات كود، خ�
 | `AnthropicCachingTest` (جديد) | بلوك الـsystem فيه `cache_control`، آخر أداة بس هي اللي عليها نقطة التوقف، بدون caching الجسم بيرجع لشكله القديم، مجموع التوكن بيتحسب صح، **وMockWebServer بيرفض `cache_control` بـ400 فالطلب بيتعاد بدونه**، و401 **مش** بيتعاد |
 | `BackupSerializationTest` (+٢) | الفريق بيمشي في النسخة بدون أي مفتاح، ملف v1 القديم لسه بيتقرأ، الإصدار المستقبلي بيتكشف |
 | `ClearLocalDataUseCaseTest` (جديد) | «مسح الكل» بيمسح الفريق ومفاتيحهم وكل حاجة تانية |
+| `AgentToolExecutorTest` (+٢) | ملف `.py` و`.html` بيتكتبوا زي ما هما، ومسار `.pdf`/`.apk` بيترفض برسالة بتوجّه للأداة الصح |
 | `PdfMarkdownTest` (جديد، ١٠ اختبارات) | العناوين بكل مستوياتها، تنضيد النقط، الترقيم، بلوكات الكود (وإن سطر جوّاها مش بيتحوّل لعنوان)، الخطوط الفاصلة، اللينكات والجداول، عربي + CRLF، مدخل فاضي، وحد أقصى للمستند |
 
 ## 6) اللي لسه ناقص — بصراحة
@@ -143,7 +144,7 @@ A4 بصفحات مرقّمة، عناوين، نقط، بلوكات كود، خ�
 
 ## 7) التحقق
 
-- `./gradlew :app:testDebugUnitTest` — **٢٧٠ اختبار** (٢٥١ + ١٩ جديدة)، كلهم ناجحين.
+- `./gradlew :app:testDebugUnitTest` — **٢٧٢ اختبار** (٢٥١ + ٢١ جديدة)، كلهم ناجحين.
 - `./gradlew :app:assembleDebug` — بيطلع APK.
 - CI على GitHub Actions أخضر، والـAPK الجديد مرفوع على إصدار `phase1-debug`:
   https://github.com/123amramr123amr-svg/Kilo/releases/download/phase1-debug/personal-ai-agent-debug.apk

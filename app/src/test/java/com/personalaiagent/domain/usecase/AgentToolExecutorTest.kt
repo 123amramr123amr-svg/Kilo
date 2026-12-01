@@ -44,6 +44,38 @@ class AgentToolExecutorTest {
     }
 
     @Test
+    fun `a text file with any extension is written as-is`() = runTest {
+        // The point of the review: nothing restricts the agent to a list of types.
+        val source = "print('hi')\n"
+        val py = executor.execute(call(AgentToolCatalog.WRITE_FILE, """{"path":"tools/build.py","content":"print('hi')\n"}"""))
+        assertTrue(py.ok)
+        assertEquals(source, workspace.files["tools/build.py"])
+
+        val html = executor.execute(
+            call(AgentToolCatalog.WRITE_FILE, """{"path":"site/index.html","content":"<h1>hi</h1>"}"""),
+        )
+        assertTrue(html.ok)
+        assertEquals("<h1>hi</h1>", workspace.files["site/index.html"])
+    }
+
+    @Test
+    fun `a binary path is refused with the right tool instead of writing text`() = runTest {
+        val pdf = executor.execute(
+            call(AgentToolCatalog.WRITE_FILE, """{"path":"report.pdf","content":"%PDF-1.4 fake"}"""),
+        )
+        assertFalse(pdf.ok)
+        assertTrue(pdf.output.contains("export_pdf"))
+        assertNull(workspace.files["report.pdf"])
+
+        val apk = executor.execute(
+            call(AgentToolCatalog.WRITE_FILE, """{"path":"app.apk","content":"not really"}"""),
+        )
+        assertFalse(apk.ok)
+        assertTrue(apk.output.contains("cannot be produced on the phone"))
+        assertNull(workspace.files["app.apk"])
+    }
+
+    @Test
     fun `list reports files`() = runTest {
         workspace.files["a.txt"] = "1"
         workspace.files["b.txt"] = "22"
@@ -157,7 +189,7 @@ class AgentToolExecutorTest {
 
     @Test
     fun `catalog exposes json schemas and a system prompt`() {
-        assertEquals(21, AgentToolCatalog.tools.size)
+        assertEquals(22, AgentToolCatalog.tools.size)
         AgentToolCatalog.tools.forEach { tool ->
             val schema = Json.parseToJsonElement(tool.parametersJson)
             assertTrue(schema.toString().contains("object"))

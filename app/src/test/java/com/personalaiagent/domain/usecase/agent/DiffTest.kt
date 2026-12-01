@@ -115,8 +115,8 @@ class DiffTest {
         val skipped = diff.lines.filter { it.kind == DiffLine.Kind.SKIPPED }
         assertEquals(2, skipped.size)
         assertTrue(skipped.all { it.hidden > 0 && it.text.isEmpty() })
-        // Three lines of context on each side of the change, nothing more.
-        assertEquals(6, diff.lines.count { it.kind == DiffLine.Kind.CONTEXT })
+        // Three lines of context on both edges of each folded run: 3+3 twice.
+        assertEquals(12, diff.lines.count { it.kind == DiffLine.Kind.CONTEXT })
         assertFalse(diff.truncated)
     }
 

@@ -24,7 +24,13 @@ object AppConstants {
     const val RUN_STALL_TIMEOUT_MS = 120_000L
 
     /** Backups produced by this app version. */
-    const val BACKUP_SCHEMA_VERSION = 1
+    /**
+     * 2 adds the agent team (roles without keys). Files written by version 1
+     * still import — they simply restore no team — while a version-2 file is
+     * refused by builds that cannot carry the team rather than losing it
+     * silently on the way in.
+     */
+    const val BACKUP_SCHEMA_VERSION = 2
 
     const val CONNECT_TIMEOUT_SECONDS = 30L
     const val READ_TIMEOUT_SECONDS = 90L

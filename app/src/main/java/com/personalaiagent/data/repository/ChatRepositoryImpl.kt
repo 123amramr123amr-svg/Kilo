@@ -146,6 +146,10 @@ class ChatRepositoryImpl @Inject constructor(
         )
     }
 
+    override suspend fun deleteMessages(ids: List<String>) {
+        ids.forEach { id -> messageDao.deleteById(id) }
+    }
+
     override suspend fun deleteConversation(id: String) {
         conversationDao.delete(id)
     }

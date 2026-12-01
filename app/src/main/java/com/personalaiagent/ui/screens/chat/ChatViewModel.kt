@@ -640,6 +640,36 @@ class ChatViewModel @Inject constructor(
         execute(text = CONTINUE_INSTRUCTION, plan = emptyList())
     }
 
+    /**
+     * "Say that again": removes the last answer *and* the question that produced
+     * it, then runs the question fresh. Re-sending without removing would leave
+     * the same question twice in the transcript and in the model's context.
+     */
+    fun regenerateLastAnswer() {
+        val state = _uiState.value
+        if (state.isGenerating) return
+        val messages = state.messages
+        val lastAssistantIndex = messages.indexOfLast { it.role == MessageRole.ASSISTANT }
+        if (lastAssistantIndex < 0) return
+        val questionIndex = (lastAssistantIndex - 1 downTo 0)
+            .firstOrNull { messages[it].role == MessageRole.USER } ?: return
+        val question = messages[questionIndex]
+        if (question.content.isBlank()) {
+            // An attachment-only message cannot be rebuilt from the transcript
+            // (the file is not stored), so say so instead of doing nothing.
+            _uiState.update { it.copy(error = AppError.InvalidInput("regenerate_unavailable")) }
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                chatRepository.deleteMessages(
+                    listOf(messages[lastAssistantIndex].id, question.id),
+                )
+            }
+            if (state.teamMode) executeTeam(question.content) else execute(question.content, plan = emptyList())
+        }
+    }
+
     fun retryLastMessage() {
         val state = _uiState.value
         val lastUser = state.messages.lastOrNull { it.role == MessageRole.USER } ?: return

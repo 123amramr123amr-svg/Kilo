@@ -639,4 +639,15 @@
     <string name="settings_team">فريق الوكلاء</string>
     <string name="team_delete_title">تحذف الدور ده؟</string>
     <string name="team_delete_body">مفتاحه هيتشال من الجهاز كمان. باقي الأدوار مش هتتأثر.</string>
+    <string name="chat_copy">نسخ</string>
+    <string name="chat_copied">اتنسخ</string>
+    <string name="chat_regenerate">إعادة التوليد</string>
+    <string name="chat_regenerate_unavailable">الرسالة دي مفيهاش نص يتعاد إرساله.</string>
+    <string name="chat_jump_to_latest">روح لآخر رسالة</string>
+    <string name="chat_jump_new">جديد</string>
+    <string name="chat_starter_files">لخّص لي الملفات اللي في مجلد العمل</string>
+    <string name="chat_starter_research">ابحث في النت عن آخر أخبار الذكاء الاصطناعي ولخّصها</string>
+    <string name="chat_starter_plan">اكتب لي خطة من 5 خطوات لمشروع صغير</string>
+    <string name="chat_empty_switch_model">تبديل الموديل</string>
+    <string name="chat_subtitle_team">فريق · %1$d أدوار</string>
 </resources>

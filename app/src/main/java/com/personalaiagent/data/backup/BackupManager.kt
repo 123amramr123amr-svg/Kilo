@@ -12,6 +12,7 @@ import com.personalaiagent.data.local.ModelEntity
 import com.personalaiagent.data.local.ProviderEntity
 import com.personalaiagent.data.local.TaskRunEntity
 import com.personalaiagent.data.local.TaskStepEntity
+import com.personalaiagent.data.local.TeamRoleEntity
 import com.personalaiagent.domain.model.AppLanguage
 import com.personalaiagent.domain.model.ThemeMode
 import com.personalaiagent.domain.repository.SettingsRepository
@@ -41,6 +42,7 @@ class BackupManager(
         val models = database.modelDao().getAll()
         val conversations = database.conversationDao().getAll()
         val messages = database.messageDao().getAll()
+        val teamRoles = database.teamRoleDao().getAll()
         val runs = if (includeTaskLogs) database.taskDao().getAllRuns() else emptyList()
         val steps = if (includeTaskLogs) database.taskDao().getAllSteps() else emptyList()
 
@@ -127,6 +129,19 @@ class BackupManager(
                     tokensOut = it.tokensOut,
                 )
             },
+            teamRoles = teamRoles.map {
+                BackupTeamRole(
+                    id = it.id,
+                    name = it.name,
+                    emoji = it.emoji,
+                    instructions = it.instructions,
+                    kind = it.kind,
+                    baseUrl = it.baseUrl,
+                    modelId = it.modelId,
+                    enabled = it.enabled,
+                    position = it.position,
+                )
+            },
             taskSteps = steps.map {
                 BackupTaskStep(
                     id = it.id,
@@ -159,6 +174,9 @@ class BackupManager(
             database.conversationDao().clear()
             database.taskDao().clearSteps()
             database.taskDao().clearRuns()
+            // A restore replaces the team too, otherwise the roles of the *old*
+            // phone survive next to the restored ones.
+            database.teamRoleDao().clear()
             database.modelDao().clear()
             database.providerDao().clear()
 
@@ -241,6 +259,21 @@ class BackupManager(
                     )
                 },
             )
+            bundle.teamRoles.forEach { role ->
+                database.teamRoleDao().upsert(
+                    TeamRoleEntity(
+                        id = role.id,
+                        name = role.name,
+                        emoji = role.emoji,
+                        instructions = role.instructions,
+                        kind = role.kind,
+                        baseUrl = role.baseUrl,
+                        modelId = role.modelId,
+                        enabled = role.enabled,
+                        position = role.position,
+                    ),
+                )
+            }
             database.taskDao().insertAllSteps(
                 bundle.taskSteps.map {
                     TaskStepEntity(

@@ -9,6 +9,7 @@ import com.personalaiagent.domain.repository.CredentialStore
 import com.personalaiagent.domain.repository.ModelRepository
 import com.personalaiagent.domain.repository.ProviderRepository
 import com.personalaiagent.domain.repository.SettingsRepository
+import com.personalaiagent.domain.repository.TeamRepository
 import com.personalaiagent.domain.repository.TaskRepository
 import com.personalaiagent.domain.model.ProviderDraft
 import com.personalaiagent.domain.model.RemoteModel
@@ -76,8 +77,12 @@ class ClearLocalDataUseCase @Inject constructor(
     private val taskRepository: TaskRepository,
     private val settingsRepository: SettingsRepository,
     private val credentialStore: CredentialStore,
+    private val teamRepository: TeamRepository,
 ) {
     suspend operator fun invoke() {
+        // The team was added later than this use case: without this line, "delete
+        // everything" kept four role briefs and four API keys on the device.
+        teamRepository.clearAll()
         chatRepository.clearAll()
         taskRepository.clearAll()
         modelRepository.clearAll()

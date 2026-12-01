@@ -201,6 +201,11 @@ class FakeChatRepository : ChatRepository {
         if (index >= 0) conversations[index] = conversations[index].copy(title = title)
     }
 
+    override suspend fun deleteMessages(ids: List<String>) {
+        messages.removeAll { it.id in ids }
+        messageFlow.value = messages.toList()
+    }
+
     override suspend fun deleteConversation(id: String) {
         conversations.removeAll { it.id == id }
         messages.removeAll { it.conversationId == id }

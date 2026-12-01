@@ -163,6 +163,9 @@ interface ChatRepository {
         tokenOut: Int? = null,
     )
     suspend fun deleteConversation(id: String)
+
+    /** Deletes single messages — used by "regenerate this answer". */
+    suspend fun deleteMessages(ids: List<String>)
     suspend fun clearAll()
 }
 

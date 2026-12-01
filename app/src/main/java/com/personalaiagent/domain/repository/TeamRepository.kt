@@ -35,4 +35,7 @@ interface TeamRepository {
     suspend fun ensureSeeded()
 
     suspend fun readKey(id: String): String?
+
+    /** Removes every role and every role key. Part of "delete all my data". */
+    suspend fun clearAll()
 }

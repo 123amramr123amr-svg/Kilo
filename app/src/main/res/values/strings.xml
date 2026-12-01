@@ -639,4 +639,15 @@
     <string name="settings_team">Team of agents</string>
     <string name="team_delete_title">Delete this role?</string>
     <string name="team_delete_body">Its key is deleted from this device too. The other roles stay as they are.</string>
+    <string name="chat_copy">Copy</string>
+    <string name="chat_copied">Copied</string>
+    <string name="chat_regenerate">Regenerate</string>
+    <string name="chat_regenerate_unavailable">That message has no text to re-send.</string>
+    <string name="chat_jump_to_latest">Jump to the newest message</string>
+    <string name="chat_jump_new">New</string>
+    <string name="chat_starter_files">Summarise the files in the workspace folder</string>
+    <string name="chat_starter_research">Search the web for the latest AI news and summarise it</string>
+    <string name="chat_starter_plan">Write me a 5-step plan for a small project</string>
+    <string name="chat_empty_switch_model">Switch model</string>
+    <string name="chat_subtitle_team">Team of %1$d</string>
 </resources>

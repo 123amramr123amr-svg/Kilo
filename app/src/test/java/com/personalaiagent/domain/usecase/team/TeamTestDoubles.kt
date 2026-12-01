@@ -74,6 +74,11 @@ class FakeTeamRepository(
 
     override suspend fun readKey(id: String): String? = keys[id]
 
+    override suspend fun clearAll() {
+        keys.clear()
+        state.value = emptyList()
+    }
+
     fun withKey(roleId: String, key: String) {
         keys[roleId] = key
     }

@@ -50,7 +50,11 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -84,6 +88,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -98,7 +103,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -130,11 +137,13 @@ import com.personalaiagent.ui.theme.BrandCyan
 import com.personalaiagent.ui.theme.BrandSuccess
 import com.personalaiagent.ui.theme.BrandWarning
 import com.personalaiagent.ui.theme.LocalBrand
+import com.personalaiagent.ui.util.TimeText
 import com.personalaiagent.ui.util.appErrorText
 import com.personalaiagent.domain.usecase.agent.Checkpoint
 import com.personalaiagent.domain.usecase.agent.DiffLine
 import com.personalaiagent.domain.usecase.agent.PendingChange
 import com.personalaiagent.domain.usecase.agent.PendingQuestion
+import com.personalaiagent.domain.usecase.isRetryable
 import com.personalaiagent.domain.usecase.agent.TeamStageStatus
 import com.personalaiagent.domain.usecase.agent.TeamStageUi
 import com.personalaiagent.domain.usecase.agent.ToolActivityUi
@@ -173,33 +182,55 @@ fun ChatScreen(
     var showMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val clipboard = LocalClipboardManager.current
+    val contextForTime = LocalContext.current
+    val locale = contextForTime.resources.configuration.locales[0]
+    val scope = rememberCoroutineScope()
 
     // Images and PDFs: both are rasterised on device and sent to vision models.
     val attachLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let(viewModel::attach) }
 
-    // Follow the conversation without fighting the user. A new message scrolls
-    // smoothly; streamed text only jumps when the user is already at the bottom,
-    // and never restarts an animation on every token (that was the stutter).
+    // Follow the conversation without fighting the user: the moment they scroll
+    // up to read something, auto-scroll stops and a "back to the newest" arrow
+    // appears instead. Scrolling them down mid-read loses their place.
+    val nearBottom by remember(listState) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf true
+            last.index >= info.totalItemsCount - 1 &&
+                last.offset + last.size <= info.viewportEndOffset + 24
+        }
+    }
+    val atBottom = rememberUpdatedState(nearBottom)
+
     LaunchedEffect(state.messages.size) {
-        if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
+        if (state.messages.isNotEmpty() && atBottom.value) {
+            listState.animateScrollToItem(state.messages.lastIndex)
+        }
     }
     LaunchedEffect(state.streamingText) {
         if (state.streamingText.isEmpty() || state.messages.isEmpty()) return@LaunchedEffect
-        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-        if (lastVisible >= state.messages.lastIndex - 1) {
-            listState.scrollToItem(state.messages.lastIndex)
-        }
+        // Instant, not animated: an animation restarted on every chunk was the
+        // stutter that made streaming feel slow.
+        if (atBottom.value) listState.scrollToItem(state.messages.lastIndex)
     }
 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
         ChatHeader(
             title = stringResource(R.string.app_name),
-            subtitle = if (state.hasProviders) {
-                stringResource(R.string.chat_subtitle_ready)
-            } else {
-                stringResource(R.string.chat_subtitle_setup)
+            // What will actually answer this message: the team, the model, or
+            // nothing yet. "Ready" alone told the user nothing.
+            subtitle = when {
+                state.teamMode -> stringResource(
+                    R.string.chat_subtitle_team,
+                    state.teamReady,
+                )
+                state.activeModel != null -> state.activeModel?.displayName
+                    ?: stringResource(R.string.chat_subtitle_ready)
+                state.hasProviders -> stringResource(R.string.chat_subtitle_ready)
+                else -> stringResource(R.string.chat_subtitle_setup)
             },
             online = state.hasProviders,
             actions = {
@@ -379,8 +410,11 @@ fun ChatScreen(
 
                 state.messages.isEmpty() -> EmptyChatState(
                     modifier = Modifier.align(Alignment.Center),
+                    hasModels = state.models.isNotEmpty(),
+                    hasWorkspace = state.workspaceName != null,
                     onPickModel = viewModel::openModelPicker,
                     onManageModels = onOpenModels,
+                    onSuggestion = viewModel::onInputChange,
                 )
 
                 else -> LazyColumn(
@@ -392,13 +426,81 @@ fun ChatScreen(
                     items(state.messages.size, key = { state.messages[it].id }) { index ->
                         val message = state.messages[index]
                         val streaming = message.id == state.streamingMessageId
+                        val previous = state.messages.getOrNull(index - 1)
+                        // A day divider whenever the calendar day changes, so a
+                        // week-old chat does not read as one long sitting.
+                        if (previous == null ||
+                            TimeText.differentDays(previous.createdAt, message.createdAt)
+                        ) {
+                            Text(
+                                text = TimeText.dayLabel(
+                                    contextForTime,
+                                    message.createdAt,
+                                    locale,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         Box(modifier = Modifier.animateItem()) {
                             MessageBubble(
                                 message = message,
                                 streaming = streaming,
                                 streamingText = state.streamingText,
+                                isLast = index == state.messages.lastIndex,
+                                canRegenerate = !state.isGenerating && !streaming,
                                 onRetry = viewModel::retryLastMessage,
                                 onContinue = viewModel::continueAnswer,
+                                onCopy = { text ->
+                                    clipboard.setText(AnnotatedString(text))
+                                },
+                                onRegenerate = viewModel::regenerateLastAnswer,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Reading further up? The newest text is one tap away, and the arrow
+            // says whether something new arrived while you were reading.
+            AnimatedVisibility(
+                visible = !nearBottom && state.messages.isNotEmpty(),
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                Surface(
+                    onClick = {
+                        scope.launch {
+                            if (state.messages.isNotEmpty()) {
+                                listState.animateScrollToItem(state.messages.lastIndex)
+                            }
+                        }
+                    },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    tonalElevation = 3.dp,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = stringResource(R.string.chat_jump_to_latest),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        if (state.isGenerating) {
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = stringResource(R.string.chat_jump_new),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
@@ -445,10 +547,14 @@ fun ChatScreen(
 
         AnimatedVisibility(visible = state.error != null) {
             state.error?.let { error ->
+                // "Retry" on a missing key or an empty model list would fail the
+                // same way again; only transient failures get the button.
                 ErrorBanner(
                     message = appErrorText(error),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    onRetry = if (state.messages.any { it.role == MessageRole.USER }) {
+                    onRetry = if (
+                        error.isRetryable() && state.messages.any { it.role == MessageRole.USER }
+                    ) {
                         viewModel::retryLastMessage
                     } else {
                         null
@@ -582,15 +688,20 @@ private fun SetupProvidersCard(onOpenProviders: () -> Unit, modifier: Modifier =
 @Composable
 private fun EmptyChatState(
     modifier: Modifier = Modifier,
+    hasModels: Boolean,
+    hasWorkspace: Boolean,
     onPickModel: () -> Unit,
     onManageModels: () -> Unit,
+    onSuggestion: (String) -> Unit,
 ) {
     Column(
-        modifier = modifier.padding(horizontal = 24.dp),
+        modifier = modifier
+            .padding(horizontal = 24.dp)
+            .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AuraMark(size = 92.dp, animated = true)
-        Spacer(Modifier.height(18.dp))
+        AuraMark(size = 76.dp, animated = true)
+        Spacer(Modifier.height(14.dp))
         Text(
             text = stringResource(R.string.chat_empty_title),
             style = MaterialTheme.typography.headlineSmall,
@@ -605,25 +716,70 @@ private fun EmptyChatState(
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(18.dp))
-        GradientButton(
-            text = stringResource(R.string.chat_empty_choose_model),
-            onClick = onPickModel,
-            modifier = Modifier.widthIn(max = 320.dp),
-        )
-        Spacer(Modifier.height(6.dp))
-        TextButton(onClick = onManageModels) {
-            Text(stringResource(R.string.chat_model_picker), style = MaterialTheme.typography.labelMedium)
+
+        if (hasModels) {
+            // Real starters instead of a blank box: each one is a sentence this
+            // agent can actually act on with the tools it has, and tapping it
+            // fills the composer so it can be edited before sending.
+            val starters = buildList {
+                if (hasWorkspace) add(R.string.chat_starter_files)
+                add(R.string.chat_starter_research)
+                add(R.string.chat_starter_plan)
+            }
+            starters.forEach { starter ->
+                val text = stringResource(starter)
+                Surface(
+                    onClick = { onSuggestion(text) },
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .widthIn(max = 360.dp)
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Lightbulb,
+                            contentDescription = null,
+                            tint = BrandCyan,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            TextButton(onClick = onPickModel) {
+                Text(
+                    text = stringResource(R.string.chat_empty_switch_model),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        } else {
+            GradientButton(
+                text = stringResource(R.string.chat_empty_choose_model),
+                onClick = onPickModel,
+                modifier = Modifier.widthIn(max = 320.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            TextButton(onClick = onManageModels) {
+                Text(
+                    text = stringResource(R.string.chat_model_picker),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
     }
 }
-
-/**
- * "What is the agent doing?" — the row the user asked for.
- *
- * Collapsed it reports the live step ("Reading a file · notes/todo.md"); the arrow
- * opens the model's own reasoning, the plan, and every tool call with what went in
- * and what came back. It can be hidden for good from here or from Settings.
- */
 
 /**
  * The team's map for the current request: who is working now, what each role
@@ -807,6 +963,13 @@ private fun TeamStageDetail(stage: TeamStageUi) {
     }
 }
 
+/**
+ * "What is the agent doing?" — the row the user asked for.
+ *
+ * Collapsed it reports the live step ("Reading a file · notes/todo.md"); the arrow
+ * opens the model's own reasoning, the plan, and every tool call with what went in
+ * and what came back. It can be hidden for good from here or from Settings.
+ */
 @Composable
 private fun AgentActivityPanel(
     activities: List<ToolActivityUi>,
@@ -1195,10 +1358,23 @@ private fun MessageBubble(
     message: ChatMessage,
     streaming: Boolean,
     streamingText: String,
+    isLast: Boolean,
+    canRegenerate: Boolean,
     onRetry: () -> Unit,
     onContinue: () -> Unit,
+    onCopy: (String) -> Unit,
+    onRegenerate: () -> Unit,
 ) {
     val isUser = message.role == MessageRole.USER
+    val context = LocalContext.current
+    // The usual "copied" tick: it disappears on its own, so no dialog is needed.
+    var copied by remember(message.id) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(1_600)
+            copied = false
+        }
+    }
     val palette = LocalBrand.current
     val displayText = when {
         streaming && streamingText.isNotEmpty() -> streamingText
@@ -1278,18 +1454,54 @@ private fun MessageBubble(
                 }
             }
 
-            // What this single reply cost — the number the provider reported.
             val replyTokens = (message.tokenIn ?: 0) + (message.tokenOut ?: 0)
-            if (!isUser && replyTokens > 0 && !streaming) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(
-                        R.string.chat_reply_tokens,
-                        TokenUsage(message.tokenIn ?: 0, message.tokenOut ?: 0).short(),
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                )
+            if (!streaming) {
+                Spacer(Modifier.height(1.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 2.dp),
+                ) {
+                    // When it was said, and what the provider reported it cost.
+                    Text(
+                        text = TimeText.time(context, message.createdAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    )
+                    if (!isUser && replyTokens > 0) {
+                        Text(
+                            text = " · " + stringResource(
+                                R.string.chat_reply_tokens,
+                                TokenUsage(message.tokenIn ?: 0, message.tokenOut ?: 0).short(),
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        )
+                    }
+                    if (!isUser) {
+                        MessageAction(
+                            icon = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                            label = stringResource(
+                                if (copied) R.string.chat_copied else R.string.chat_copy,
+                            ),
+                            tint = if (copied) BrandSuccess
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            onClick = {
+                                onCopy(displayText)
+                                copied = true
+                            },
+                        )
+                        // Re-asking the same question is expected whenever the
+                        // answer missed; it is the answer that gets replaced.
+                        if (isLast && canRegenerate && message.content.isNotBlank()) {
+                            MessageAction(
+                                icon = Icons.Rounded.Autorenew,
+                                label = stringResource(R.string.chat_regenerate),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                onClick = onRegenerate,
+                            )
+                        }
+                    }
+                }
             }
 
             if (message.status == MessageStatus.FAILED) {
@@ -1323,6 +1535,32 @@ private fun MessageBubble(
                 }
             }
         }
+    }
+}
+
+/** One tiny text+icon button under a message: copy, regenerate. */
+@Composable
+private fun MessageAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .padding(start = 6.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+        )
     }
 }
 

@@ -67,6 +67,14 @@ class TeamRepositoryImpl @Inject constructor(
 
     override suspend fun readKey(id: String): String? = credentials.read(key(id))
 
+    override suspend fun clearAll() {
+        // Read the ids first: after the rows are gone there is nothing left to name
+        // the secrets with, and an orphan key would survive "delete everything".
+        val ids = dao.getAll().map { it.id }
+        ids.forEach { id -> runCatching { credentials.delete(key(id)) } }
+        dao.clear()
+    }
+
     private suspend fun withKeys(rows: List<com.personalaiagent.data.local.TeamRoleEntity>): List<TeamRole> =
         rows.map { row -> row.toDomain(credentials.exists(key(row.id))) }
 

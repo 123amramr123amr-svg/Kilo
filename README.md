@@ -148,6 +148,7 @@ app/src/main/java/com/personalaiagent/
 app/src/test/java/com/personalaiagent/   unit tests
 docs/PHASE1.md                           implementation report & limitations
 docs/PHASE13.md                          the team of agents (roles pipeline)
+docs/PHASE14.md                          code review, 6 fixes, prompt caching, chat polish
 ```
 
 ## Security model (summary)
@@ -218,4 +219,12 @@ history, …) plus the diff fold and restore confirmation.
 builder → reviewer, each one on its **own model, key and base URL**, run in order from a
 switch in the chat (off by default), with live per-role stages, a “test this role” call,
 and a real `v1 → v2` database migration so existing installs keep their data. The design page from phase 6 lives at
+[`docs/PHASE14.md`](docs/PHASE14.md) is the phase-14 review of the whole app: six real
+defects fixed (the team surviving “delete all data”, backups silently dropping the team,
+orphan models after deleting a provider, “Retry” offered for errors a retry cannot fix, the
+list yanking the user down while they read, and a backup schema that could not carry the
+team), **Anthropic prompt caching** for the system prompt and tool schemas with an automatic
+fallback for gateways that reject it, and a more practical chat: regenerate the last answer,
+copy any answer, day dividers with per-message times, model-aware starters in the empty chat,
+a jump-to-newest pill, and a header that says what will answer. The design page from phase 6 lives at
 [`design/aura-preview.html`](design/aura-preview.html).

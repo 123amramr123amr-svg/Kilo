@@ -20,6 +20,7 @@ fun appErrorText(error: AppError): String = when (error) {
         "rules_too_long" -> stringResource(R.string.rules_too_long)
         "role_model" -> stringResource(R.string.team_error_model)
         "team_no_attachments" -> stringResource(R.string.team_error_attachments)
+        "regenerate_unavailable" -> stringResource(R.string.chat_regenerate_unavailable)
         "malformed_backup", "unsupported_version" ->
             stringResource(R.string.backup_import_failed, error.reason)
         else -> stringResource(R.string.error_unknown)

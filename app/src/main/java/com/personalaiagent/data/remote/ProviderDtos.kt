@@ -129,7 +129,22 @@ data class AnthropicContentBlockDto(
 data class AnthropicUsageDto(
     @SerialName("input_tokens") val inputTokens: Int? = null,
     @SerialName("output_tokens") val outputTokens: Int? = null,
-)
+    /** Tokens written to the prompt cache on this request (billed once). */
+    @SerialName("cache_creation_input_tokens") val cacheCreationInputTokens: Int? = null,
+    /** Tokens served from the prompt cache (~10% of the normal input price). */
+    @SerialName("cache_read_input_tokens") val cacheReadInputTokens: Int? = null,
+) {
+    /**
+     * What the prompt actually weighed. Anthropic reports cached tokens *outside*
+     * `input_tokens`, so a cached turn would otherwise look almost free (and the
+     * in-app token counter would under-report the real size).
+     */
+    val reportedInputTokens: Int?
+        get() {
+            val parts = listOfNotNull(inputTokens, cacheCreationInputTokens, cacheReadInputTokens)
+            return parts.takeIf { it.isNotEmpty() }?.sum()
+        }
+}
 
 @Serializable
 data class AnthropicContentDto(

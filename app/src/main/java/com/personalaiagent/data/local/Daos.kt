@@ -87,6 +87,9 @@ interface ModelDao {
     @Query("SELECT COUNT(*) FROM models WHERE providerId = :providerId")
     suspend fun countByProvider(providerId: String): Int
 
+    @Query("DELETE FROM models WHERE providerId = :providerId")
+    suspend fun deleteByProvider(providerId: String)
+
     @Upsert
     suspend fun upsertAll(entities: List<ModelEntity>)
 
@@ -254,6 +257,9 @@ interface MessageDao {
         tokenOut: Int?,
     )
 
+    @Query("DELETE FROM messages WHERE id = :id")
+    suspend fun deleteById(id: String)
+
     @Query("DELETE FROM messages")
     suspend fun clear()
 }
@@ -358,4 +364,7 @@ interface TeamRoleDao {
 
     @Query("UPDATE team_roles SET position = :position WHERE id = :id")
     suspend fun setPosition(id: String, position: Int)
+
+    @Query("DELETE FROM team_roles")
+    suspend fun clear()
 }

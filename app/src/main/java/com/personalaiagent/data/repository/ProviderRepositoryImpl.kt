@@ -111,11 +111,23 @@ class ProviderRepositoryImpl @Inject constructor(
         // The key is removed first: even if the row deletion fails no orphan secret remains.
         runCatching { credentialStore.delete(id) }
         database.withTransaction {
+            // Its models go with it. Leaving them behind put rows in the model
+            // picker whose provider no longer exists (an empty provider name, and
+            // a send that failed with "provider not found"), and could leave the
+            // *default* model pointing at a provider that was just deleted.
+            val orphanModels = database.modelDao().getByProvider(id)
+            database.modelDao().deleteByProvider(id)
             providerDao.delete(id)
             if (existing.isDefault || providerDao.getDefault() == null) {
                 providerDao.getFirst()?.let { next ->
                     providerDao.clearDefaultFlags()
                     providerDao.markDefault(next.id)
+                }
+            }
+            if (orphanModels.any { it.isDefault } || database.modelDao().getDefault() == null) {
+                database.modelDao().clearDefaultFlags()
+                database.modelDao().firstEnabled()?.let { next ->
+                    database.modelDao().markDefault(next.id)
                 }
             }
         }

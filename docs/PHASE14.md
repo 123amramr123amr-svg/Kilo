@@ -110,7 +110,7 @@ OpenAI مش محتاج كود — الـcaching عنده تلقائي.
 
 ## 6) التحقق
 
-- `./gradlew :app:testDebugUnitTest` — كل الاختبارات (٢٥١ + ٨ جديدة).
+- `./gradlew :app:testDebugUnitTest` — **٢٦٠ اختبار** (٢٥١ + ٩ جديدة)، كلهم ناجحين.
 - `./gradlew :app:assembleDebug` — بيطلع APK.
 - CI على GitHub Actions أخضر، والـAPK الجديد مرفوع على إصدار `phase1-debug`:
   https://github.com/123amramr123amr-svg/Kilo/releases/download/phase1-debug/personal-ai-agent-debug.apk

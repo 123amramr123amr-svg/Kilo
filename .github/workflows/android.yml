@@ -1,5 +1,12 @@
 name: Android CI
 
+# A push and its pull_request fire two runs of the same commit, and both publish
+# the same APK to the same release. Serialise them per branch instead of letting
+# them collide on the release tag.
+concurrency:
+  group: android-ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: false
+
 on:
   push:
     branches: [ main, 'arena/**' ]
@@ -180,10 +187,26 @@ jobs:
           TAG="phase1-debug"
           NAME="personal-ai-agent-debug.apk"
           cp "$APK" "$RUNNER_TEMP/$NAME"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RUNNER_TEMP/$NAME" --clobber
-          else
-            gh release create "$TAG" "$RUNNER_TEMP/$NAME" \
-              --title "Personal AI Agent — Phase 1 debug build" \
-              --notes "Sideloadable debug APK for testing phase 1. Debug-signed, no API keys bundled: add your own provider key in the app."
-          fi
+
+          publish() {
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "$RUNNER_TEMP/$NAME" --clobber
+            else
+              gh release create "$TAG" "$RUNNER_TEMP/$NAME" \
+                --title "Personal AI Agent — debug build" \
+                --notes "Sideloadable debug APK. Debug-signed, no API keys bundled: add your own provider key in the app."
+            fi
+          }
+
+          # The release API answers 422 while another run is mid-upload; retry
+          # instead of failing after the APK was built and tested.
+          for attempt in 1 2 3 4; do
+            if publish; then
+              echo "APK published."
+              exit 0
+            fi
+            echo "Publish attempt ${attempt} failed; retrying in $((attempt * 5))s."
+            sleep $((attempt * 5))
+          done
+          echo "::error::Could not publish the APK to release $TAG"
+          exit 1

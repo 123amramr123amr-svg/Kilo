@@ -416,6 +416,43 @@ fun ChatScreen(
             onToggle = viewModel::toggleTeamDetails,
         )
 
+        // Search results sit under the header, not over the messages: the list
+        // keeps its real indices so a tap can scroll to the actual message.
+        if (searchOpen) {
+            val results = if (searchQuery.isBlank()) {
+                emptyList()
+            } else {
+                state.messages.mapIndexedNotNull { index, message ->
+                    if (!SearchText.contains(message.content, searchQuery)) {
+                        null
+                    } else {
+                        ChatSearchResult(
+                            index = index,
+                            id = message.id,
+                            snippet = SearchText.snippet(message.content, searchQuery),
+                        )
+                    }
+                }.takeLast(40)
+            }
+            ChatSearchPanel(
+                query = searchQuery,
+                results = results,
+                onQueryChange = { searchQuery = it },
+                onClose = {
+                    searchOpen = false
+                    searchQuery = ""
+                },
+                onPick = { result ->
+                    scope.launch {
+                        listState.animateScrollToItem(result.index.coerceAtLeast(0))
+                        highlightedId = result.id
+                        delay(2_000)
+                        if (highlightedId == result.id) highlightedId = null
+                    }
+                },
+            )
+        }
+
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 state.isLoading -> LoadingState(
@@ -542,42 +579,6 @@ fun ChatScreen(
                 }
             }
         }
-
-            if (searchOpen) {
-                val results = if (searchQuery.isBlank()) {
-                    emptyList()
-                } else {
-                    state.messages.mapIndexedNotNull { index, message ->
-                        if (!SearchText.contains(message.content, searchQuery)) {
-                            null
-                        } else {
-                            ChatSearchResult(
-                                index = index,
-                                id = message.id,
-                                snippet = SearchText.snippet(message.content, searchQuery),
-                            )
-                        }
-                    }.takeLast(40)
-                }
-                ChatSearchPanel(
-                    query = searchQuery,
-                    results = results,
-                    onQueryChange = { searchQuery = it },
-                    onClose = {
-                        searchOpen = false
-                        searchQuery = ""
-                    },
-                    onPick = { result ->
-                        scope.launch {
-                            listState.animateScrollToItem(result.index.coerceAtLeast(0))
-                            highlightedId = result.id
-                            delay(2_000)
-                            if (highlightedId == result.id) highlightedId = null
-                        }
-                    },
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-            }
 
         // The arrow the user asked for: one tap shows what the agent is doing
         // (searching, reading, writing) and where it is doing it.

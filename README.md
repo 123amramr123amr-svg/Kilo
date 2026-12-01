@@ -93,6 +93,22 @@ Verified in CI: build **success**, unit tests **147/147 passing** (see
   `delete_path`, plus `read`, `edit`, `patch`, `grep`, `glob`, `diagnostics`).
   Every tool call is shown in the chat and recorded as an `EXECUTE_TOOL` step in the
   execution log.
+- **«مشاركة إلى Kilo» / Share to Kilo**: the app is a share target for plain text, so a link,
+  a message or an email opens the composer with the text already in it — never sent on its
+  own, and no new permission. One tap from Chrome, WhatsApp or Gmail into a question.
+- **The answer finds you**: when a run finishes while the app is in the background, a
+  notification says so and opens the conversation — silent while you are looking at the
+  screen, and never carrying the prompt or the answer (hidden even on the lock screen).
+- **Prompt library**: save the instruction you keep retyping (the bookmark in the composer),
+  then insert it with one tap from the book icon — stored in Room, never uploaded, three
+  ready-made prompts seeded once.
+- **Search inside a conversation**: Arabic-aware folding (أ/إ/آ→ا, ى/ي, ة/ه, diacritics,
+  tatweel) so «احمد» finds «أحمد»; results are snippets and tapping one scrolls to the
+  message and highlights it.
+- **Scheduled tasks**: «every morning at 8, summarise the news» — a daily prompt that runs
+  through the same chat pipeline (same model, memory and error handling), lands in your
+  history, and notifies you. WorkManager, with the honest limits written down: the system
+  may delay background work on a sleeping phone, and steps that need your approval wait.
 
 ## Requirements
 
@@ -150,6 +166,7 @@ docs/PHASE1.md                           implementation report & limitations
 docs/PHASE13.md                          the team of agents (roles pipeline)
 docs/PHASE14.md                          code review, 6 fixes, prompt caching, chat polish
 docs/PHASE15.md                          credit + contact, transport and screen security
+docs/PHASE16.md                          share target, run notifications, prompt library, in-chat search, schedules
 ```
 
 ## Security model (summary)
@@ -219,7 +236,9 @@ history, …) plus the diff fold and restore confirmation.
 [`docs/PHASE13.md`](docs/PHASE13.md) adds the **team of agents**: researcher → analyst →
 builder → reviewer, each one on its **own model, key and base URL**, run in order from a
 switch in the chat (off by default), with live per-role stages, a “test this role” call,
-and a real `v1 → v2` database migration so existing installs keep their data. The design page from phase 6 lives at
+and a real `v1 → v2` database migration so existing installs keep their data.
+
+The design page from phase 6 lives at
 [`docs/PHASE14.md`](docs/PHASE14.md) is the phase-14 review of the whole app: six real
 defects fixed (the team surviving “delete all data”, backups silently dropping the team,
 orphan models after deleting a provider, “Retry” offered for errors a retry cannot fix, the
@@ -240,6 +259,14 @@ transport: an explicit `network_security_config` (TLS everywhere, plain http onl
 on the same phone), one shared URL rule for providers and team roles, no redirects on the HTTP
 client, no plaintext image fetches, `FLAG_SECURE` on the three screens where a key can appear,
 and a lock-screen-hidden run notification.
+
+[`docs/PHASE16.md`](docs/PHASE16.md) turns every other app's share button into an entry point
+(«مشاركة إلى Kilo» — text only, never auto-sent, no new permission), adds a run-finished
+notification that is silent while the app is on screen and content-free on the lock screen,
+a **prompt library** in the composer, **search inside a conversation** with Arabic-aware
+folding (so «احمد» finds «أحمد»), and **daily scheduled tasks** on WorkManager that run through
+the same chat pipeline and report their outcome — with the battery and honour-system limits
+stated instead of hidden. Room moved to v3 with an additive migration.
 
 The design page from phase 6 lives at
 [`design/aura-preview.html`](design/aura-preview.html).

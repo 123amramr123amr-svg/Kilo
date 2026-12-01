@@ -1441,7 +1441,11 @@ private fun Composer(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 168.dp),
+                                    // The team chip shares this row; the model name
+                                    // gives up the space, not the controls.
+                                    modifier = Modifier.widthIn(
+                                        max = if (state.teamRoles.isNotEmpty()) 116.dp else 168.dp,
+                                    ),
                                 )
                                 Icon(
                                     Icons.Rounded.ArrowDropDown,

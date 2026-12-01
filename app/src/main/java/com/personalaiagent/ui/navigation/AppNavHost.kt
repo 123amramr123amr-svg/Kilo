@@ -217,7 +217,6 @@ fun AppNavHost(
                         onAddProvider = { navController.navigate(Routes.providerEdit(null)) },
                         onEditProvider = { id -> navController.navigate(Routes.providerEdit(id)) },
                         onOpenModels = { navController.navigate(Routes.MODELS) { launchSingleTop = true } },
-                        onOpenTeam = { navController.navigate(Routes.TEAM) },
                     )
                 }
 

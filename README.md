@@ -147,6 +147,7 @@ app/src/main/java/com/personalaiagent/
 └── ui/                    theme, components, navigation, screens/, util
 app/src/test/java/com/personalaiagent/   unit tests
 docs/PHASE1.md                           implementation report & limitations
+docs/PHASE13.md                          the team of agents (roles pipeline)
 ```
 
 ## Security model (summary)
@@ -212,5 +213,9 @@ is **undoable from the chat**, and `AURA.md` gives it a **memory that survives a
 conversation**. [`docs/PHASE12.md`](docs/PHASE12.md) is the full code review that
 followed: twelve real defects fixed (a watchdog that killed runs while a diff was on
 screen, main-thread document IO, a stopped answer losing its text, silently lost undo
-history, …) plus the diff fold and restore confirmation. The design page from phase 6 lives at
+history, …) plus the diff fold and restore confirmation.
+[`docs/PHASE13.md`](docs/PHASE13.md) adds the **team of agents**: researcher → analyst →
+builder → reviewer, each one on its **own model, key and base URL**, run in order from a
+switch in the chat (off by default), with live per-role stages, a “test this role” call,
+and a real `v1 → v2` database migration so existing installs keep their data. The design page from phase 6 lives at
 [`design/aura-preview.html`](design/aura-preview.html).

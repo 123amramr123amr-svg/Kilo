@@ -99,9 +99,12 @@ class SendMessageUseCaseTest {
         useCase().invoke(null, "hello", null).toList()
 
         val names = taskRepository.steps.map { it.name }
-        // EXECUTE_TOOL only runs when the agent actually calls a file tool.
-        assertTrue(names.containsAll(TaskStepName.entries - TaskStepName.EXECUTE_TOOL))
-        assertFalse(names.contains(TaskStepName.EXECUTE_TOOL))
+        // Two steps are conditional, not missing: EXECUTE_TOOL only runs when the
+        // agent actually calls a file tool, and TEAM_ROLE only exists in a team
+        // run (the pipeline has its own test).
+        val optional = setOf(TaskStepName.EXECUTE_TOOL, TaskStepName.TEAM_ROLE)
+        assertTrue(names.containsAll(TaskStepName.entries - optional))
+        assertTrue(names.none { it in optional })
         assertTrue(taskRepository.steps.all { it.status == TaskStepStatus.SUCCEEDED })
     }
 

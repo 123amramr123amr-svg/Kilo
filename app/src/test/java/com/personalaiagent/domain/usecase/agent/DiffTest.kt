@@ -110,8 +110,8 @@ class DiffTest {
 
         assertEquals(1, diff.added)
         assertEquals(1, diff.removed)
-        // 3 lines before, the change, 3 lines after, plus the two folded rows.
-        assertTrue(diff.lines.size <= 12)
+        // 3 before + folded + 3 after, the change, then 3 + folded + 3 again.
+        assertEquals(16, diff.lines.size)
         val skipped = diff.lines.filter { it.kind == DiffLine.Kind.SKIPPED }
         assertEquals(2, skipped.size)
         assertTrue(skipped.all { it.hidden > 0 && it.text.isEmpty() })

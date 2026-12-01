@@ -209,5 +209,8 @@ reviews) with the comparison table and the priority list it produced.
 [`docs/PHASE11.md`](docs/PHASE11.md) implements the three items at the top of that list:
 the agent now **proposes a diff and waits for you** before touching a file, every write
 is **undoable from the chat**, and `AURA.md` gives it a **memory that survives a new
-conversation**. The design page from phase 6 lives at
+conversation**. [`docs/PHASE12.md`](docs/PHASE12.md) is the full code review that
+followed: twelve real defects fixed (a watchdog that killed runs while a diff was on
+screen, main-thread document IO, a stopped answer losing its text, silently lost undo
+history, …) plus the diff fold and restore confirmation. The design page from phase 6 lives at
 [`design/aura-preview.html`](design/aura-preview.html).

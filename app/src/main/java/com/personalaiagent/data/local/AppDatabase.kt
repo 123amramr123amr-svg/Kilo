@@ -67,7 +67,10 @@ abstract class AppDatabase : RoomDatabase() {
                     "CREATE TABLE IF NOT EXISTS `schedules` (" +
                         "`id` TEXT NOT NULL, `title` TEXT NOT NULL, `prompt` TEXT NOT NULL, " +
                         "`hour` INTEGER NOT NULL, `minute` INTEGER NOT NULL, " +
-                        "`enabled` INTEGER NOT NULL DEFAULT 1, `lastRunAt` INTEGER, " +
+                        // No SQL DEFAULT: the entity declares none, and Room compares
+                        // the migrated schema against the entity — a stray DEFAULT is a
+                        // crash on first open after an update.
+                        "`enabled` INTEGER NOT NULL, `lastRunAt` INTEGER, " +
                         "`lastStatus` TEXT, PRIMARY KEY(`id`))",
                 )
                 val now = System.currentTimeMillis()

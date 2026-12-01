@@ -26,10 +26,6 @@ import okhttp3.Response
  */
 class HttpEngine(private val client: OkHttpClient) {
 
-    private companion object {
-        val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1")
-    }
-
     /**
      * Same connection pool, but without a read timeout: long "thinking" models
      * legitimately stay silent for a while before the first token, and the
@@ -195,5 +191,8 @@ class HttpEngine(private val client: OkHttpClient) {
 
         /** Enough of an error page to read the sentence, never the whole body. */
         const val ERROR_BODY_LIMIT = 8_192L
+
+        /** Hosts where a plain-http image URL is still acceptable: it never leaves the phone. */
+        val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1")
     }
 }

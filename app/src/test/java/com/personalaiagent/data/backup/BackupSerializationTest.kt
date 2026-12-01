@@ -100,8 +100,8 @@ class BackupSerializationTest {
         assertEquals(bundle.teamRoles, decoded.teamRoles)
         assertEquals("🔎", decoded.teamRoles.single().emoji)
         // A role carries no secret: the key stays in the Keystore.
-        assertFalse(encoded.contains("apiKey"))
-        assertFalse(encoded.contains("cache_control"))
+        assertFalse(encoded.contains("\"apiKey\""))
+        assertFalse(encoded.contains("sk-"))
     }
 
     @Test

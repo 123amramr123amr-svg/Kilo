@@ -87,9 +87,6 @@ interface ModelDao {
     @Query("SELECT COUNT(*) FROM models WHERE providerId = :providerId")
     suspend fun countByProvider(providerId: String): Int
 
-    @Query("DELETE FROM models WHERE providerId = :providerId")
-    suspend fun deleteByProvider(providerId: String)
-
     @Upsert
     suspend fun upsertAll(entities: List<ModelEntity>)
 

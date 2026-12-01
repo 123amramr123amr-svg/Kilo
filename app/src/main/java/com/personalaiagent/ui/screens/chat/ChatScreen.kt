@@ -465,7 +465,9 @@ fun ChatScreen(
 
             // Reading further up? The newest text is one tap away, and the arrow
             // says whether something new arrived while you were reading.
-            AnimatedVisibility(
+            // Qualified on purpose: inside `Box` the enclosing `Column` scope is
+            // still an implicit receiver, and that overload wins the resolution.
+            androidx.compose.animation.AnimatedVisibility(
                 visible = !nearBottom && state.messages.isNotEmpty(),
                 enter = fadeIn(),
                 exit = fadeOut(),

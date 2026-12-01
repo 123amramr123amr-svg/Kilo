@@ -28,8 +28,11 @@ data class PendingQuestion(
  */
 @Singleton
 class QuestionBroker @Inject constructor(
-    private val waits: UserWaits = UserWaits(),
+    private val waits: UserWaits,
 ) {
+
+    /** Convenience for tests and previews: a broker nothing else shares. */
+    constructor() : this(UserWaits())
 
     private val _pending = MutableStateFlow<PendingQuestion?>(null)
     val pending: StateFlow<PendingQuestion?> = _pending.asStateFlow()

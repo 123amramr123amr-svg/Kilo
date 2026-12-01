@@ -34,8 +34,11 @@ data class PendingChange(
 @Singleton
 class ChangeBroker @Inject constructor(
     private val settings: SettingsRepository,
-    private val waits: UserWaits = UserWaits(),
+    private val waits: UserWaits,
 ) {
+
+    /** Convenience for tests and previews: a broker nothing else shares. */
+    constructor(settings: SettingsRepository) : this(settings, UserWaits())
 
     private val _pending = MutableStateFlow<PendingChange?>(null)
     val pending: StateFlow<PendingChange?> = _pending.asStateFlow()

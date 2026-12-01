@@ -39,7 +39,7 @@ class SendMessageUseCaseTest {
     private val time = FakeTime()
 
     private fun useCase(
-        client: FakeProviderClient = FakeProviderClient(),
+        client: ProviderClient = FakeProviderClient(),
         provider: com.personalaiagent.domain.model.Provider? = SampleData.provider(),
         model: com.personalaiagent.domain.model.AiModel? = SampleData.model(),
         vault: com.personalaiagent.domain.usecase.agent.DocumentVault =

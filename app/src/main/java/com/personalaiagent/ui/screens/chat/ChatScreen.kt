@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.RowScope
@@ -63,6 +64,10 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
@@ -137,6 +142,7 @@ import com.personalaiagent.ui.theme.BrandCyan
 import com.personalaiagent.ui.theme.BrandSuccess
 import com.personalaiagent.ui.theme.BrandWarning
 import com.personalaiagent.ui.theme.LocalBrand
+import com.personalaiagent.core.SearchText
 import com.personalaiagent.ui.util.TimeText
 import com.personalaiagent.ui.util.appErrorText
 import com.personalaiagent.domain.usecase.agent.Checkpoint
@@ -148,6 +154,7 @@ import com.personalaiagent.domain.usecase.agent.TeamStageStatus
 import com.personalaiagent.domain.usecase.agent.TeamStageUi
 import com.personalaiagent.domain.usecase.agent.ToolActivityUi
 import com.personalaiagent.domain.model.AiModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -181,6 +188,11 @@ fun ChatScreen(
 
     var showMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var highlightedId by remember { mutableStateOf<String?>(null) }
+    var showPromptLibrary by remember { mutableStateOf(false) }
+    val promptLibrary by viewModel.promptLibrary.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val clipboard = LocalClipboardManager.current
     val contextForTime = LocalContext.current
@@ -234,6 +246,14 @@ fun ChatScreen(
             },
             online = state.hasProviders,
             actions = {
+                // Find a line inside this conversation.
+                IconButton(onClick = { searchOpen = !searchOpen; searchQuery = "" }) {
+                    Icon(
+                        if (searchOpen) Icons.Rounded.SearchOff else Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.chat_search_in_chat),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 // Every saved conversation, one tap from the chat.
                 IconButton(onClick = onOpenHistory) {
                     Icon(
@@ -444,7 +464,20 @@ fun ChatScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        Box(modifier = Modifier.animateItem()) {
+                        val highlighted = message.id == highlightedId
+                        Box(
+                            modifier = Modifier
+                                .animateItem()
+                                .then(
+                                    if (highlighted) {
+                                        Modifier
+                                            .border(2.dp, BrandCyan, MaterialTheme.shapes.large)
+                                            .padding(4.dp)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        ) {
                             MessageBubble(
                                 message = message,
                                 streaming = streaming,
@@ -509,6 +542,42 @@ fun ChatScreen(
                 }
             }
         }
+
+            if (searchOpen) {
+                val results = if (searchQuery.isBlank()) {
+                    emptyList()
+                } else {
+                    state.messages.mapIndexedNotNull { index, message ->
+                        if (!SearchText.contains(message.content, searchQuery)) {
+                            null
+                        } else {
+                            ChatSearchResult(
+                                index = index,
+                                id = message.id,
+                                snippet = SearchText.snippet(message.content, searchQuery),
+                            )
+                        }
+                    }.takeLast(40)
+                }
+                ChatSearchPanel(
+                    query = searchQuery,
+                    results = results,
+                    onQueryChange = { searchQuery = it },
+                    onClose = {
+                        searchOpen = false
+                        searchQuery = ""
+                    },
+                    onPick = { result ->
+                        scope.launch {
+                            listState.animateScrollToItem(result.index.coerceAtLeast(0))
+                            highlightedId = result.id
+                            delay(2_000)
+                            if (highlightedId == result.id) highlightedId = null
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            }
 
         // The arrow the user asked for: one tap shows what the agent is doing
         // (searching, reading, writing) and where it is doing it.
@@ -584,7 +653,21 @@ fun ChatScreen(
             onRemoveAttachment = viewModel::removeAttachment,
             onToggleReview = viewModel::toggleReviewFirst,
             onToggleTeam = viewModel::toggleTeam,
+            onOpenPrompts = { showPromptLibrary = true },
+            onSavePrompt = viewModel::saveComposerAsPrompt,
         )
+
+        if (showPromptLibrary) {
+            PromptLibraryDialog(
+                prompts = promptLibrary,
+                onUse = { prompt ->
+                    viewModel.usePrompt(prompt)
+                    showPromptLibrary = false
+                },
+                onDelete = viewModel::deletePrompt,
+                onDismiss = { showPromptLibrary = false },
+            )
+        }
     }
 
     // The `question` tool suspends the run until this is answered — so the dialog
@@ -778,6 +861,104 @@ private fun EmptyChatState(
                     text = stringResource(R.string.chat_model_picker),
                     style = MaterialTheme.typography.labelMedium,
                 )
+            }
+        }
+    }
+}
+
+/** One hit inside the open conversation. */
+private data class ChatSearchResult(val index: Int, val id: String, val snippet: String)
+
+/**
+ * Search inside this conversation. Results are snippets, not whole messages: the
+ * point is to recognise the line and jump to it, not to read the chat again in a
+ * second list.
+ */
+@Composable
+private fun ChatSearchPanel(
+    query: String,
+    results: List<ChatSearchResult>,
+    onQueryChange: (String) -> Unit,
+    onClose: () -> Unit,
+    onPick: (ChatSearchResult) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 4.dp,
+        shadowElevation = 4.dp,
+    ) {
+        Column(modifier = Modifier.padding(8.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.chat_search_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                trailingIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.action_close),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                },
+                textStyle = MaterialTheme.typography.bodyMedium,
+            )
+            if (query.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                if (results.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.chat_search_empty),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.chat_search_count, results.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 230.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        results.forEach { result ->
+                            Text(
+                                text = result.snippet,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable { onPick(result) }
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1627,6 +1808,79 @@ private fun AttachmentChip(attachment: Attachment, onRemove: () -> Unit) {
     }
 }
 
+/**
+ * The library itself. Tapping a prompt writes it into the composer and closes —
+ * it does not send, because the asking is the user's step, not the list's.
+ */
+@Composable
+private fun PromptLibraryDialog(
+    prompts: List<com.personalaiagent.domain.model.Prompt>,
+    onUse: (com.personalaiagent.domain.model.Prompt) -> Unit,
+    onDelete: (com.personalaiagent.domain.model.Prompt) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.prompts_title)) },
+        text = {
+            if (prompts.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.prompts_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    prompts.forEachIndexed { index, prompt ->
+                        if (index > 0) com.personalaiagent.ui.components.Divider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onUse(prompt) }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = prompt.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = prompt.body,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(onClick = { onDelete(prompt) }) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = stringResource(R.string.action_delete),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large,
+    )
+}
+
 @Composable
 private fun Composer(
     state: ChatUiState,
@@ -1640,6 +1894,8 @@ private fun Composer(
     onRemoveAttachment: (Int) -> Unit,
     onToggleReview: () -> Unit,
     onToggleTeam: () -> Unit,
+    onOpenPrompts: () -> Unit,
+    onSavePrompt: () -> Unit,
 ) {
     var modelMenu by remember { mutableStateOf(false) }
 
@@ -1898,6 +2154,32 @@ private fun Composer(
                                 Icons.Rounded.Mic,
                                 contentDescription = stringResource(R.string.a11y_mic),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        // The prompt library: saved instructions, one tap away.
+                        IconButton(onClick = onOpenPrompts, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                Icons.Rounded.MenuBook,
+                                contentDescription = stringResource(R.string.prompts_open),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        // And the way in: whatever is typed becomes a saved prompt.
+                        IconButton(
+                            onClick = onSavePrompt,
+                            enabled = state.input.isNotBlank(),
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.BookmarkAdd,
+                                contentDescription = stringResource(R.string.prompts_save),
+                                tint = if (state.input.isNotBlank()) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                },
                                 modifier = Modifier.size(19.dp),
                             )
                         }

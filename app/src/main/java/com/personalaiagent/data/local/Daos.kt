@@ -365,3 +365,48 @@ interface TeamRoleDao {
     @Query("DELETE FROM team_roles")
     suspend fun clear()
 }
+
+@Dao
+interface PromptDao {
+    @Query("SELECT * FROM prompts ORDER BY createdAt DESC")
+    fun observeAll(): kotlinx.coroutines.flow.Flow<List<PromptEntity>>
+
+    @Query("SELECT * FROM prompts ORDER BY createdAt DESC")
+    suspend fun getAll(): List<PromptEntity>
+
+    @Upsert
+    suspend fun upsert(prompt: PromptEntity)
+
+    @Query("DELETE FROM prompts WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM prompts")
+    suspend fun clear()
+}
+
+@Dao
+interface ScheduleDao {
+    @Query("SELECT * FROM schedules ORDER BY hour ASC, minute ASC")
+    fun observeAll(): kotlinx.coroutines.flow.Flow<List<ScheduleEntity>>
+
+    @Query("SELECT * FROM schedules WHERE id = :id")
+    suspend fun get(id: String): ScheduleEntity?
+
+    @Query("SELECT * FROM schedules WHERE enabled = 1")
+    suspend fun getAllEnabled(): List<ScheduleEntity>
+
+    @Upsert
+    suspend fun upsert(schedule: ScheduleEntity)
+
+    @Query("DELETE FROM schedules WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("UPDATE schedules SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: String, enabled: Boolean)
+
+    @Query("UPDATE schedules SET lastRunAt = :at, lastStatus = :status WHERE id = :id")
+    suspend fun markRun(id: String, at: Long, status: String)
+
+    @Query("DELETE FROM schedules")
+    suspend fun clear()
+}

@@ -36,6 +36,16 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindPromptRepository(impl: com.personalaiagent.data.repository.PromptRepositoryImpl):
+        com.personalaiagent.domain.repository.PromptRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindScheduleRepository(impl: com.personalaiagent.data.repository.ScheduleRepositoryImpl):
+        com.personalaiagent.domain.repository.ScheduleRepository
+
+    @Binds
+    @Singleton
     abstract fun bindProviderRepository(impl: ProviderRepositoryImpl): ProviderRepository
 
     @Binds

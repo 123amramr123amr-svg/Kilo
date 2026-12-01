@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -135,6 +136,10 @@ class ChatViewModel @Inject constructor(
     private val changes: ChangeBroker,
     private val checkpoints: CheckpointStore,
     private val teamRepository: TeamRepository,
+    private val shareInbox: com.personalaiagent.platform.ShareInbox,
+    private val prompts: com.personalaiagent.domain.repository.PromptRepository,
+    private val ids: com.personalaiagent.core.IdGenerator,
+    private val time: com.personalaiagent.core.TimeProvider,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -142,6 +147,17 @@ class ChatViewModel @Inject constructor(
 
     private val eventChannel = Channel<ChatEvent>(Channel.BUFFERED)
     val events: Flow<ChatEvent> = eventChannel.receiveAsFlow()
+
+    /**
+     * The saved prompts, straight from Room. Collected only while the library
+     * sheet is open by the UI, but the flow itself is cheap.
+     */
+    val promptLibrary: StateFlow<List<com.personalaiagent.domain.model.Prompt>> =
+        prompts.observeAll().stateIn(
+            viewModelScope,
+            kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000),
+            emptyList(),
+        )
 
     private val conversationId = MutableStateFlow<String?>(null)
     private val selectedModelId = MutableStateFlow<String?>(null)
@@ -157,6 +173,59 @@ class ChatViewModel @Inject constructor(
         observeProviders()
         observeRun()
         observeTeam()
+        observeShares()
+    }
+
+    /**
+     * "Share → Kilo": the text lands in the composer, never sent by itself. The
+     * user adds an instruction (or not) and decides when to spend a request.
+     */
+    private fun observeShares() {
+        viewModelScope.launch {
+            shareInbox.pending.collect { shared ->
+                if (shared == null) return@collect
+                val consumed = shareInbox.consume() ?: return@collect
+                _uiState.update { it.copy(input = consumed.composerText) }
+            }
+        }
+    }
+
+    /**
+     * Insert a saved prompt. It appends to whatever is already typed instead of
+     * replacing it — the user may be composing "about this file:" + a saved
+     * instruction, and silently losing half of it would be the worse outcome.
+     */
+    fun usePrompt(prompt: com.personalaiagent.domain.model.Prompt) {
+        _uiState.update { state ->
+            val typed = state.input.trimEnd()
+            state.copy(
+                input = if (typed.isBlank()) prompt.body else "$typed\n\n${prompt.body}",
+            )
+        }
+    }
+
+    /**
+     * Save what is in the composer as a reusable prompt. The first line becomes
+     * the title because that is how people name things they reuse.
+     */
+    fun saveComposerAsPrompt() {
+        val text = _uiState.value.input.trim()
+        if (text.isBlank()) return
+        val title = text.lineSequence().first().trim().take(40).ifBlank { text.take(40) }
+        viewModelScope.launch {
+            prompts.save(
+                com.personalaiagent.domain.model.Prompt(
+                    id = ids.newId(),
+                    title = title,
+                    body = text,
+                    createdAt = time.now(),
+                ),
+            )
+        }
+    }
+
+    fun deletePrompt(prompt: com.personalaiagent.domain.model.Prompt) {
+        viewModelScope.launch { prompts.delete(prompt.id) }
     }
 
     /** The team list, and whether the chat is routed through it. */

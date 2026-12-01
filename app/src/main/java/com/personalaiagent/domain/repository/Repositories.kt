@@ -211,3 +211,23 @@ interface SettingsRepository {
     suspend fun setPinnedConversations(ids: Set<String>)
     suspend fun clearAll()
 }
+
+/** The prompt library and the daily schedules. */
+interface PromptRepository {
+    fun observeAll(): kotlinx.coroutines.flow.Flow<List<com.personalaiagent.domain.model.Prompt>>
+    suspend fun all(): List<com.personalaiagent.domain.model.Prompt>
+    suspend fun save(prompt: com.personalaiagent.domain.model.Prompt)
+    suspend fun delete(id: String)
+    suspend fun clear()
+}
+
+interface ScheduleRepository {
+    fun observeAll(): kotlinx.coroutines.flow.Flow<List<com.personalaiagent.domain.model.Schedule>>
+    suspend fun get(id: String): com.personalaiagent.domain.model.Schedule?
+    suspend fun enabled(): List<com.personalaiagent.domain.model.Schedule>
+    suspend fun save(schedule: com.personalaiagent.domain.model.Schedule)
+    suspend fun delete(id: String)
+    suspend fun setEnabled(id: String, enabled: Boolean)
+    suspend fun markRun(id: String, at: Long, status: String)
+    suspend fun clear()
+}

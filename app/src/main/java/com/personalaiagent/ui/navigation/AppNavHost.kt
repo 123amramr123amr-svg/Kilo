@@ -62,6 +62,7 @@ import com.personalaiagent.ui.screens.onboarding.OnboardingScreen
 import com.personalaiagent.ui.screens.permissions.PermissionsScreen
 import com.personalaiagent.ui.screens.providers.ProviderEditScreen
 import com.personalaiagent.ui.screens.providers.ProvidersScreen
+import com.personalaiagent.ui.screens.schedules.SchedulesScreen
 import com.personalaiagent.ui.screens.settings.SettingsScreen
 import com.personalaiagent.ui.screens.tasks.TaskDetailScreen
 import com.personalaiagent.ui.screens.team.TeamRoleEditScreen
@@ -78,9 +79,22 @@ fun AppNavHost(
     modifier: Modifier = Modifier,
 ) {
     val navController = rememberNavController()
+    val mainViewModel: MainViewModel = hiltViewModel()
+    val shared by mainViewModel.pendingShare.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: Routes.CHAT
     val showBottomBar = currentRoute in Routes.topLevel
+
+    // "Share → Kilo" landed while the user was in Settings: bring the chat forward
+    // so the text is where it is about to be inserted.
+    LaunchedEffect(shared) {
+        if (shared != null && navController.currentDestination?.route != Routes.CHAT) {
+            navController.navigate(Routes.CHAT) {
+                popUpTo(Routes.CHAT) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    }
 
     AppBackdrop(modifier = modifier) {
         Scaffold(
@@ -236,6 +250,10 @@ fun AppNavHost(
                     )
                 }
 
+                composable(Routes.SCHEDULES) {
+                    SchedulesScreen(onBack = { navController.popBackStack() })
+                }
+
                 composable(Routes.SETTINGS) {
                     SettingsScreen(
                         onOpenProviders = { navController.navigate(Routes.PROVIDERS) },
@@ -245,6 +263,7 @@ fun AppNavHost(
                         onOpenModels = { navController.navigate(Routes.MODELS) { launchSingleTop = true } },
                         onOpenTeam = { navController.navigate(Routes.TEAM) },
                         onOpenWorkspace = { navController.navigate(Routes.WORKSPACE) },
+                        onOpenSchedules = { navController.navigate(Routes.SCHEDULES) },
                     )
                 }
 

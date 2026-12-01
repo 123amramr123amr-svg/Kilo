@@ -21,6 +21,7 @@ object Routes {
     const val WORKSPACE = "workspace"
     const val TEAM = "team"
     const val TEAM_ROLE_EDIT = "team_role?roleId={roleId}"
+    const val SCHEDULES = "schedules"
 
     fun modelSettings(modelId: String) = "model_settings/${encode(modelId)}"
 

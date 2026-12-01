@@ -90,6 +90,7 @@ class AgentRunController @Inject constructor(
     private val sendMessage: SendMessageUseCase,
     private val runTeam: RunTeamUseCase,
     private val waits: UserWaits,
+    private val runNotifier: com.personalaiagent.platform.RunNotifier,
 ) {
 
     private val _state = MutableStateFlow(AgentRunState())
@@ -202,6 +203,7 @@ class AgentRunController @Inject constructor(
                                 finishedText = event.fullText,
                                 completedRuns = _state.value.completedRuns + 1,
                             )
+                            runNotifier.answerReady()
                         }
 
                         is SendMessageEvent.Failed -> {
@@ -213,6 +215,7 @@ class AgentRunController @Inject constructor(
                                 error = event.error,
                             )
                             failures.trySend(event.error)
+                            runNotifier.runFailed()
                         }
                     }
                 }
@@ -381,6 +384,7 @@ class AgentRunController @Inject constructor(
                                 finishedText = event.fullText,
                                 completedRuns = _state.value.completedRuns + 1,
                             )
+                            runNotifier.answerReady()
                         }
 
                         is TeamEvent.Failed -> {
@@ -392,6 +396,7 @@ class AgentRunController @Inject constructor(
                                 error = event.error,
                             )
                             failures.trySend(event.error)
+                            runNotifier.runFailed()
                         }
                     }
                 }

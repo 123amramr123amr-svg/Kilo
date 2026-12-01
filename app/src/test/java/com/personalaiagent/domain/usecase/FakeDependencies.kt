@@ -552,4 +552,5 @@ fun testExecutor(
         changes = changes,
         checkpoints = checkpoints,
         projectMemory = projectMemory,
+        pdfWriter = com.personalaiagent.platform.PdfWriter(),
     )

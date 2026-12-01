@@ -1,6 +1,8 @@
 package com.personalaiagent.domain.usecase.agent
 
 import com.personalaiagent.core.AppConstants
+import com.personalaiagent.core.PdfMarkdown
+import com.personalaiagent.platform.PdfWriter
 import com.personalaiagent.core.AppError
 import com.personalaiagent.core.Outcome
 import com.personalaiagent.core.SafPaths
@@ -39,6 +41,7 @@ object AgentToolCatalog {
     const val WEB_SEARCH = "web_search"
     const val OPEN_URL = "open_url"
     const val GENERATE_IMAGE = "generate_image"
+    const val EXPORT_PDF = "export_pdf"
 
     // Code-agent tools. The old file tools stay accepted; these are the ones the
     // model is told about, because they cover the workflow of a real agent:
@@ -115,6 +118,23 @@ object AgentToolCatalog {
                   "file_name":{"type":"string","description":"Optional file name, e.g. cat.png"},
                   "size":{"type":"string","description":"1024x1024, 1024x1536 or 1536x1024","default":"1024x1024"}
                 },"required":["prompt"]}
+            """.trimIndent(),
+        ),
+        AgentTool(
+            name = EXPORT_PDF,
+            description = "Turn text into a real, shareable PDF and save it in the workspace. " +
+                "Use it whenever the user asks for PDF, a printable report, a CV or a document " +
+                "to send. Light markdown is understood (# headings, - bullets, 1. numbers, " +
+                "```code```, --- rules) and Arabic and English both render correctly, right to " +
+                "left. Pass \"content\" directly, or \"source_path\" to convert a text file that is " +
+                "already in the workspace.",
+            parametersJson = """
+                {"type":"object","properties":{
+                  "path":{"type":"string","description":"Where to save it, e.g. reports/week.pdf"},
+                  "content":{"type":"string","description":"The text to render"},
+                  "source_path":{"type":"string","description":"Or a workspace text file to convert"},
+                  "title":{"type":"string","description":"Optional title printed at the top"}
+                },"required":["path"]}
             """.trimIndent(),
         ),
         AgentTool(
@@ -301,6 +321,14 @@ object AgentToolCatalog {
         - Paths are relative to the workspace root. Do not use absolute paths or "..".
         - Read a file before rewriting it when the user asks for a change.
         - Prefer small, complete file contents; do not truncate with placeholders.
+        - write_file writes any TEXT format: .py, .html, .css, .js, .ts, .kt, .java, .sql,
+          .json, .csv, .md, .svg, .xml, .yml/.yaml, .ini, .sh, Dockerfile… Pick the right
+          extension and the file is usable as-is; nothing limits you to a list.
+        - export_pdf is the only way to make a real PDF (binary): use it for "PDF", a CV,
+          a printable report or a document to share. Do not fake a PDF with .html.
+        - You cannot build an APK: there is no Android SDK, compiler or Gradle on the phone.
+          If the user wants an APK, write the complete project (and a CI workflow that
+          builds it) and say plainly that it must be built on a computer or in CI.
         - Answer in the language the user writes in.
         - When the task is done, summarise briefly what changed and list the paths.
 
@@ -339,6 +367,7 @@ class AgentToolExecutor @Inject constructor(
     private val changes: ChangeBroker,
     private val checkpoints: CheckpointStore,
     private val projectMemory: ProjectMemory,
+    private val pdfWriter: PdfWriter,
 ) {
 
     /** Executes one tool call and returns a compact, model-friendly result. */
@@ -395,6 +424,7 @@ class AgentToolExecutor @Inject constructor(
             AgentToolCatalog.WEB_SEARCH -> device.webSearch(argumentString(args, "query"))
             AgentToolCatalog.OPEN_URL -> device.openUrl(argumentString(args, "url"))
             AgentToolCatalog.GENERATE_IMAGE -> generateImage(args, context)
+            AgentToolCatalog.EXPORT_PDF -> exportPdf(args)
             else -> Outcome.Failure(com.personalaiagent.core.AppError.InvalidInput("unknown_tool"))
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -469,6 +499,7 @@ class AgentToolExecutor @Inject constructor(
         }
 
     private suspend fun writeFile(path: String, content: String, append: Boolean): Outcome<String> {
+        binaryGuard(path)?.let { return it }
         val before = (workspace.read(path, AppConstants.MAX_EDITOR_BYTES) as? Outcome.Success)
             ?.value?.content
         val next = if (append) (before ?: "") + content else content
@@ -484,6 +515,36 @@ class AgentToolExecutor @Inject constructor(
                 )
             }
         }
+    }
+
+    /**
+     * Text tools cannot write a binary file, and a "PDF" that is really UTF-8
+     * text is worse than a clear refusal: it opens as garbage. The model gets a
+     * sentence telling it the right tool (or the plain truth for an APK).
+     */
+    private fun binaryGuard(path: String): Outcome<String>? {
+        val extension = path.substringAfterLast('.', "").lowercase()
+        if (extension.isEmpty()) return null
+        val reason = when (extension) {
+            "pdf" -> "A .pdf is binary. Use export_pdf (path + content, or source_path) " +
+                "to create a real, viewable PDF."
+            "apk", "aab", "jar", "aar", "dex", "so" ->
+                "A .$extension cannot be produced on the phone: there is no Android SDK, " +
+                    "compiler or Gradle here. Write the project sources instead (and a CI " +
+                    "workflow if the user wants an APK), then say plainly that it has to be " +
+                    "built on a computer or in CI."
+            "zip", "gz", "tar", "7z", "rar", "docx", "xlsx", "pptx", "odt",
+            "png", "jpg", "jpeg", "webp", "gif", "heic", "mp3", "mp4", "wav", "m4a" -> {
+                val hint = if (extension in setOf("png", "jpg", "jpeg", "webp")) {
+                    " Use generate_image to draw a picture."
+                } else {
+                    " That format is not supported on the phone."
+                }
+                "A .$extension is binary and cannot be written as text." + hint
+            }
+            else -> null
+        } ?: return null
+        return Outcome.Failure(com.personalaiagent.core.AppError.Unknown(reason))
     }
 
     /** The model must know the write was refused, not that it succeeded. */
@@ -802,6 +863,51 @@ class AgentToolExecutor @Inject constructor(
         }
     }
 
+
+    /**
+     * PDF is binary, so it cannot go through `write_file`: the text is rendered
+     * here and only the bytes are written. The approval step still shows the
+     * exact text that becomes the document.
+     */
+    private suspend fun exportPdf(args: JsonObject): Outcome<String> {
+        val requested = argumentString(args, "path").ifBlank { "document.pdf" }
+        val withExtension = if (requested.endsWith(".pdf", ignoreCase = true)) requested else "$requested.pdf"
+        val path = WorkspacePaths.normalize(withExtension)
+            ?.takeIf { it.isNotEmpty() && WorkspacePaths.isSafeName(WorkspacePaths.nameOf(it)) }
+            ?: return Outcome.Failure(com.personalaiagent.core.AppError.InvalidInput("path"))
+
+        val sourcePath = argumentString(args, "source_path")
+        val content = if (sourcePath.isNotBlank()) {
+            when (val read = workspace.read(sourcePath, AppConstants.MAX_EDITOR_BYTES)) {
+                is Outcome.Failure -> return read
+                is Outcome.Success -> read.value.content
+            }
+        } else {
+            argumentString(args, "content")
+        }
+        if (content.isBlank()) {
+            return Outcome.Failure(com.personalaiagent.core.AppError.InvalidInput("content"))
+        }
+
+        val title = argumentString(args, "title").ifBlank {
+            WorkspacePaths.nameOf(path).removeSuffix(".pdf").replace('-', ' ').replace('_', ' ')
+        }
+        if (!changes.request(AgentToolCatalog.EXPORT_PDF, path, null, content)) return rejected(path)
+
+        return try {
+            val pdf = pdfWriter.render(title, PdfMarkdown.parse(content))
+            when (val saved = workspace.writeBytes(path, pdf.bytes, "application/pdf")) {
+                is Outcome.Failure -> saved
+                is Outcome.Success -> Outcome.Success(
+                    "Wrote ${saved.value.path} — a real PDF, ${pdf.pages} page(s), " +
+                        "${pdf.bytes.size} bytes. It opens in any PDF viewer.",
+                )
+            }
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            Outcome.Failure(com.personalaiagent.core.AppError.Unknown("pdf_failed: ${error.message}"))
+        }
+    }
 
     private fun describe(entry: WorkspaceEntry): String = buildString {
         append(if (entry.isDirectory) "[dir] " else "[file] ")

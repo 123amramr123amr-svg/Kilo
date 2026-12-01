@@ -1258,6 +1258,7 @@ private fun toolLabel(toolName: String): String = stringResource(
         "web_search" -> R.string.tool_web_search
         "open_url" -> R.string.tool_open_url
         "generate_image" -> R.string.tool_generate_image
+        "export_pdf" -> R.string.tool_export_pdf
         "read" -> R.string.tool_read
         "edit" -> R.string.tool_edit
         "patch" -> R.string.tool_patch

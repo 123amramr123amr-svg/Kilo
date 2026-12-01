@@ -226,5 +226,8 @@ list yanking the user down while they read, and a backup schema that could not c
 team), **Anthropic prompt caching** for the system prompt and tool schemas with an automatic
 fallback for gateways that reject it, and a more practical chat: regenerate the last answer,
 copy any answer, day dividers with per-message times, model-aware starters in the empty chat,
-a jump-to-newest pill, and a header that says what will answer. The design page from phase 6 lives at
+a jump-to-newest pill, a header that says what will answer, and a real PDF writer (`export_pdf`) — A4, page numbers,
+headings, bullets, code blocks and correct Arabic shaping — so “make me a PDF” produces an
+actual PDF instead of an `.html` file. `write_file` now refuses a binary path with the reason
+and the right tool, and the agent says plainly that an APK cannot be built on a phone. The design page from phase 6 lives at
 [`design/aura-preview.html`](design/aura-preview.html).

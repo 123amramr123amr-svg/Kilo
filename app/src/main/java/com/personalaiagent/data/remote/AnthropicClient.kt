@@ -10,6 +10,7 @@ import com.personalaiagent.domain.model.RemoteModel
 import com.personalaiagent.domain.model.ToolCall
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -30,7 +31,35 @@ class AnthropicClient(
     private val json: Json,
 ) : ProviderClient {
 
-    override fun stream(request: ChatRequest): Flow<ChatChunk> = flow {
+    /**
+     * Endpoints we already learned do not accept `cache_control`. Kept per app run:
+     * a gateway that rejects it is not asked twice in the same session.
+     */
+    private val cacheRejectedBy: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    override fun stream(request: ChatRequest): Flow<ChatChunk> {
+        val wantsCache = request.params.systemPrompt.isNotBlank() &&
+            !cacheRejectedBy.contains(request.baseUrl.trimEnd('/'))
+        return flow {
+            if (!wantsCache) {
+                emitAll(streamBody(request, cache = false))
+                return@flow
+            }
+            try {
+                emitAll(streamBody(request, cache = true))
+            } catch (rejected: ProviderException) {
+                // A 400/422 that names caching or the system field means this
+                // endpoint speaks a narrower dialect than Anthropic's: send the
+                // same request again without cache_control instead of failing.
+                if (!rejected.looksLikeCacheRejection()) throw rejected
+                cacheRejectedBy += request.baseUrl.trimEnd('/')
+                emitAll(streamBody(request, cache = false))
+            }
+        }
+    }
+
+    private fun streamBody(request: ChatRequest, cache: Boolean): Flow<ChatChunk> = flow {
         try {
             val url = "${request.baseUrl.trimEnd('/')}/messages"
             val headers = mapOf(
@@ -38,7 +67,7 @@ class AnthropicClient(
                 "anthropic-version" to AppConstants.ANTHROPIC_VERSION,
                 "Accept" to if (request.params.streaming) "text/event-stream" else "application/json",
             )
-            val body = buildRequestBody(request, json)
+            val body = buildRequestBody(request, json, cache)
 
             if (request.params.streaming) {
                 val toolCalls = AnthropicToolCallAccumulator()
@@ -65,7 +94,10 @@ class AnthropicClient(
                             }
                         }
 
-                        "message_start" -> dto.message?.usage?.inputTokens?.let {
+                        // Cache reads are billed but are *not* part of `input_tokens`,
+                        // so they are folded back in: the counter the user sees stays
+                        // the real size of the prompt instead of dropping to a handful.
+                        "message_start" -> dto.message?.usage?.reportedInputTokens?.let {
                             emit(ChatChunk.Usage(it, null))
                         }
 
@@ -96,7 +128,9 @@ class AnthropicClient(
                         }
                     }
                 }
-                parsed.usage?.let { emit(ChatChunk.Usage(it.inputTokens, it.outputTokens)) }
+                parsed.usage?.let { usage ->
+                    emit(ChatChunk.Usage(usage.reportedInputTokens, usage.outputTokens))
+                }
             }
             emit(ChatChunk.Completed)
         } catch (e: CancellationException) {
@@ -109,19 +143,50 @@ class AnthropicClient(
     }
 
     /** Visible for tests: exact JSON body sent to the provider. */
-    internal fun buildRequestBody(request: ChatRequest, json: Json): String {
+    internal fun buildRequestBody(
+        request: ChatRequest,
+        json: Json,
+        cache: Boolean = true,
+    ): String {
         val system = request.params.systemPrompt.ifBlank { null }
+        val tools = request.tools
         val body = buildJsonObject {
             put("model", request.modelId)
             put("max_tokens", request.params.maxTokens)
             put("temperature", request.params.temperature)
             put("top_p", request.params.topP)
             put("stream", request.params.streaming)
-            if (system != null) put("system", system)
+            if (system != null) {
+                if (cache) {
+                    // Prompt caching: the system prompt and the tool schemas are the
+                    // same on every tool round of a run, so they are marked as a
+                    // cacheable prefix. Reads cost ~10% of a fresh input token.
+                    putJsonArray("system") {
+                        addJsonObject {
+                            put("type", "text")
+                            put("text", system)
+                            putJsonObject("cache_control") { put("type", "ephemeral") }
+                        }
+                    }
+                } else {
+                    put("system", system)
+                }
+            }
             put("messages", messagesToJson(request.messages, json))
-            if (request.tools.isNotEmpty()) put("tools", toolsToJson(request.tools, json))
+            if (tools.isNotEmpty()) put("tools", toolsToJson(tools, json, cache))
         }
         return json.encodeToString(JsonObject.serializer(), body)
+    }
+
+    /**
+     * A rejected `cache_control` is a 4xx whose own sentence names it. Anything
+     * else (auth, quota, rate limit) must reach the user untouched.
+     */
+    private fun ProviderException.looksLikeCacheRejection(): Boolean {
+        val server = error as? com.personalaiagent.core.AppError.Server ?: return false
+        if (server.code !in 400..422) return false
+        val text = (server.detail ?: "").lowercase()
+        return text.contains("cache") || text.contains("system")
     }
 
     /**
@@ -192,15 +257,21 @@ class AnthropicClient(
         }
     }
 
-    private fun toolsToJson(tools: List<AgentTool>, json: Json): JsonArray = buildJsonArray {
-        tools.forEach { tool ->
-            addJsonObject {
-                put("name", tool.name)
-                put("description", tool.description)
-                put("input_schema", parseJsonObject(tool.parametersJson, json))
+    private fun toolsToJson(tools: List<AgentTool>, json: Json, cache: Boolean): JsonArray =
+        buildJsonArray {
+            tools.forEachIndexed { index, tool ->
+                addJsonObject {
+                    put("name", tool.name)
+                    put("description", tool.description)
+                    put("input_schema", parseJsonObject(tool.parametersJson, json))
+                    // One breakpoint after the last schema caches the whole tool
+                    // list; the system block carries the second breakpoint.
+                    if (cache && index == tools.lastIndex) {
+                        putJsonObject("cache_control") { put("type", "ephemeral") }
+                    }
+                }
             }
         }
-    }
 
     private fun parseJsonObject(raw: String, json: Json): JsonObject = runCatching {
         json.parseToJsonElement(raw.ifBlank { "{}" }) as? JsonObject

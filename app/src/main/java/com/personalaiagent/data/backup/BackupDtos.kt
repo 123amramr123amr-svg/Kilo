@@ -22,6 +22,28 @@ data class BackupBundle(
     val messages: List<BackupMessage> = emptyList(),
     val tasks: List<BackupTask> = emptyList(),
     val taskSteps: List<BackupTaskStep> = emptyList(),
+    /**
+     * The team of agents. Added in schema 2; an older file simply has none, and an
+     * older app ignores the field, so both directions keep working.
+     */
+    val teamRoles: List<BackupTeamRole> = emptyList(),
+)
+
+/**
+ * A role as it travels in a backup: everything except the key. Keys are
+ * Keystore-bound and never leave the device, exactly like provider keys.
+ */
+@Serializable
+data class BackupTeamRole(
+    val id: String,
+    val name: String,
+    val emoji: String,
+    val instructions: String,
+    val kind: String,
+    val baseUrl: String,
+    val modelId: String,
+    val enabled: Boolean,
+    val position: Int,
 )
 
 @Serializable

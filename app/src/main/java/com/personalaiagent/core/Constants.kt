@@ -8,8 +8,29 @@ object AppConstants {
     /** Maximum number of previous turns sent back to the model. */
     const val MAX_CONTEXT_MESSAGES = 30
 
+    /** Soft cap on the characters of history sent in one request (~6k tokens). */
+    const val MAX_CONTEXT_CHARS = 24_000
+
+    /** How many earlier conversations are summarised into the system prompt. */
+    const val MEMORY_CONVERSATIONS = 3
+
+    /** Characters of each remembered message. */
+    const val MEMORY_MESSAGE_CHARS = 180
+
+    /** Total characters of the cross-conversation memory block. */
+    const val MEMORY_TOTAL_CHARS = 900
+
+    /** A run with no event for this long is aborted instead of hanging forever. */
+    const val RUN_STALL_TIMEOUT_MS = 120_000L
+
     /** Backups produced by this app version. */
-    const val BACKUP_SCHEMA_VERSION = 1
+    /**
+     * 2 adds the agent team (roles without keys). Files written by version 1
+     * still import — they simply restore no team — while a version-2 file is
+     * refused by builds that cannot carry the team rather than losing it
+     * silently on the way in.
+     */
+    const val BACKUP_SCHEMA_VERSION = 2
 
     const val CONNECT_TIMEOUT_SECONDS = 30L
     const val READ_TIMEOUT_SECONDS = 90L

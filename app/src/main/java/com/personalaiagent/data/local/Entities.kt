@@ -124,3 +124,48 @@ data class TaskStepEntity(
     val finishedAt: Long? = null,
     val detail: String? = null,
 )
+
+/**
+ * One agent of the team. The key is **not** here: it lives in the encrypted
+ * credential store under `team:<id>`, so a database dump never leaks it.
+ */
+@Entity(tableName = "team_roles")
+data class TeamRoleEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val emoji: String,
+    val instructions: String,
+    val kind: String,
+    val baseUrl: String,
+    val modelId: String,
+    val enabled: Boolean = true,
+    val position: Int = 0,
+)
+
+/** A saved instruction the user reuses ("لخّص هذا الملف", "راجع الكود"). */
+@Entity(tableName = "prompts")
+data class PromptEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val body: String,
+    val createdAt: Long,
+)
+
+/**
+ * A prompt that runs on its own at a fixed time every day.
+ *
+ * Times are stored as local hour/minute rather than an absolute timestamp: the
+ * user means "8 in the morning", not "the instant 8 was when they saved it".
+ */
+@Entity(tableName = "schedules")
+data class ScheduleEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val prompt: String,
+    val hour: Int,
+    val minute: Int,
+    val enabled: Boolean = true,
+    val lastRunAt: Long? = null,
+    /** "done" or "failed" — the last outcome, for the list screen. */
+    val lastStatus: String? = null,
+)

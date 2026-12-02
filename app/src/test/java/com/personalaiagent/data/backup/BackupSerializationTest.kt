@@ -1,5 +1,7 @@
 package com.personalaiagent.data.backup
 
+import com.personalaiagent.core.AppConstants
+
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,10 +78,48 @@ class BackupSerializationTest {
     }
 
     @Test
+    fun `the team travels with the backup, without any key`() {
+        val bundle = sampleBundle().copy(
+            teamRoles = listOf(
+                BackupTeamRole(
+                    id = "r1",
+                    name = "الباحث",
+                    emoji = "🔎",
+                    instructions = "اجمع الحقائق فقط",
+                    kind = "ANTHROPIC",
+                    baseUrl = "https://api.anthropic.com/v1",
+                    modelId = "claude-test",
+                    enabled = true,
+                    position = 0,
+                ),
+            ),
+        )
+        val encoded = json.encodeToString(BackupBundle.serializer(), bundle)
+        val decoded = json.decodeFromString(BackupBundle.serializer(), encoded)
+
+        assertEquals(bundle.teamRoles, decoded.teamRoles)
+        assertEquals("🔎", decoded.teamRoles.single().emoji)
+        // A role carries no secret: the key stays in the Keystore.
+        assertFalse(encoded.contains("\"apiKey\""))
+        assertFalse(encoded.contains("sk-"))
+    }
+
+    @Test
+    fun `a file written before the team existed still imports`() {
+        // Exactly what version 1 of the schema produced: no teamRoles field.
+        val legacy = """{"version":1,"exportedAt":1,"appVersion":"1.0","keysIncluded":false,
+            "providers":[],"models":[],"conversations":[],"messages":[]}"""
+        val decoded = json.decodeFromString(BackupBundle.serializer(), legacy.trimIndent())
+
+        assertEquals(1, decoded.version)
+        assertTrue(decoded.teamRoles.isEmpty())
+    }
+
+    @Test
     fun `future schema versions are detectable`() {
         val bundle = sampleBundle().copy(version = 99)
         val encoded = json.encodeToString(BackupBundle.serializer(), bundle)
         val decoded = json.decodeFromString(BackupBundle.serializer(), encoded)
-        assertTrue(decoded.version > 1)
+        assertTrue(decoded.version > AppConstants.BACKUP_SCHEMA_VERSION)
     }
 }

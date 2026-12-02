@@ -85,7 +85,13 @@ object AppModule {
             .connectTimeout(AppConstants.CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(AppConstants.READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(AppConstants.WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
+            // A redirect can move a request — and the key in its header — to a host
+            // the user never typed. An API base URL does not legitimately redirect.
+            .followRedirects(false)
+            .followSslRedirects(false)
+            // Transport-level retries would send a *second billed* request while the
+            // app's own RetryPolicy is also retrying (and it respects Retry-After).
+            .retryOnConnectionFailure(false)
 
         if (BuildConfig.DEBUG) {
             // BASIC never logs bodies, and credential headers are redacted.

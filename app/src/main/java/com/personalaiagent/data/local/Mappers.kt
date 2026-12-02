@@ -15,6 +15,7 @@ import com.personalaiagent.domain.model.TaskStatus
 import com.personalaiagent.domain.model.TaskStep
 import com.personalaiagent.domain.model.TaskStepName
 import com.personalaiagent.domain.model.TaskStepStatus
+import com.personalaiagent.domain.model.TeamRole
 
 private inline fun <reified T : Enum<T>> String?.toEnum(fallback: T): T =
     this?.let { value -> enumValues<T>().firstOrNull { it.name.equals(value, ignoreCase = true) } } ?: fallback
@@ -124,4 +125,29 @@ fun TaskStepEntity.toDomain(): TaskStep = TaskStep(
     startedAt = startedAt,
     finishedAt = finishedAt,
     detail = detail,
+)
+
+fun TeamRoleEntity.toDomain(hasKey: Boolean): TeamRole = TeamRole(
+    id = id,
+    name = name,
+    emoji = emoji,
+    instructions = instructions,
+    kind = kind.toEnum(ProviderKind.OPENAI_COMPATIBLE),
+    baseUrl = baseUrl,
+    remoteModelId = modelId,
+    enabled = enabled,
+    position = position,
+    hasKey = hasKey,
+)
+
+fun TeamRole.toEntity(): TeamRoleEntity = TeamRoleEntity(
+    id = id,
+    name = name,
+    emoji = emoji,
+    instructions = instructions,
+    kind = kind.name,
+    baseUrl = baseUrl,
+    modelId = remoteModelId,
+    enabled = enabled,
+    position = position,
 )

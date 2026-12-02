@@ -14,8 +14,10 @@ import com.personalaiagent.domain.model.WorkspaceFile
 import com.personalaiagent.domain.repository.SettingsRepository
 import com.personalaiagent.domain.repository.WorkspaceRepository
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /**
  * Workspace backed by a Storage Access Framework tree.
@@ -36,7 +38,16 @@ class SafWorkspaceRepository @Inject constructor(
             if (uri.isNullOrBlank()) null else Workspace(uri, settings.workspaceName ?: uri)
         }
 
-    override suspend fun connect(treeUri: String): Outcome<Workspace> {
+    /**
+     * Every call below does real document IO (a ContentResolver query, a stream
+     * read). Doing that on the caller's thread — which is the main thread while the
+     * chat renders — is what made the app stutter on a big folder, so the public
+     * methods hop to [Dispatchers.IO] and the bodies stay untouched.
+     */
+    override suspend fun connect(treeUri: String): Outcome<Workspace> =
+        withContext(Dispatchers.IO) { connectBlocking(treeUri) }
+
+    private suspend fun connectBlocking(treeUri: String): Outcome<Workspace> {
         val uri = runCatching { Uri.parse(treeUri) }.getOrNull()
             ?: return Outcome.Failure(AppError.InvalidInput("workspace_uri"))
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) {
@@ -48,6 +59,17 @@ class SafWorkspaceRepository @Inject constructor(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
             val name = queryDisplayName(rootDocumentUri(uri)) ?: uri.lastPathSegment ?: "Workspace"
+            // Switching folders used to keep the old persisted grant forever; Android
+            // caps those at 128 per app, so release it once the new one is taken.
+            val previous = settingsRepository.current().workspaceUri
+            if (!previous.isNullOrBlank() && previous != uri.toString()) {
+                runCatching {
+                    contentResolver.releasePersistableUriPermission(
+                        Uri.parse(previous),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+            }
             settingsRepository.setWorkspace(uri.toString(), name)
             Outcome.Success(Workspace(uri.toString(), name))
         } catch (e: SecurityException) {
@@ -58,6 +80,10 @@ class SafWorkspaceRepository @Inject constructor(
     }
 
     override suspend fun disconnect() {
+        withContext(Dispatchers.IO) { disconnectBlocking() }
+    }
+
+    private suspend fun disconnectBlocking() {
         val current = settingsRepository.current().workspaceUri
         if (current != null) {
             runCatching {
@@ -70,7 +96,10 @@ class SafWorkspaceRepository @Inject constructor(
         settingsRepository.setWorkspace(null, null)
     }
 
-    override suspend fun list(path: String): Outcome<List<WorkspaceEntry>> {
+    override suspend fun list(path: String): Outcome<List<WorkspaceEntry>> =
+        withContext(Dispatchers.IO) { listBlocking(path) }
+
+    private suspend fun listBlocking(path: String): Outcome<List<WorkspaceEntry>> {
         val normalized = WorkspacePaths.normalize(path)
             ?: return Outcome.Failure(AppError.InvalidInput("path"))
         return runCatching {
@@ -103,7 +132,10 @@ class SafWorkspaceRepository @Inject constructor(
         }.getOrElse { Outcome.Failure(AppError.Unknown(it.message)) }
     }
 
-    override suspend fun read(path: String, maxBytes: Int): Outcome<WorkspaceFile> {
+    override suspend fun read(path: String, maxBytes: Int): Outcome<WorkspaceFile> =
+        withContext(Dispatchers.IO) { readBlocking(path, maxBytes) }
+
+    private suspend fun readBlocking(path: String, maxBytes: Int): Outcome<WorkspaceFile> {
         val normalized = WorkspacePaths.normalize(path)
             ?: return Outcome.Failure(AppError.InvalidInput("path"))
         if (normalized.isEmpty()) return Outcome.Failure(AppError.InvalidInput("path"))
@@ -112,28 +144,37 @@ class SafWorkspaceRepository @Inject constructor(
             val document = resolveDocument(tree, normalized)
                 ?: return Outcome.Failure(AppError.Unknown("not_found"))
             val size = querySize(document)
+            val limit = maxBytes.coerceAtLeast(1)
+            // One extra byte answers "is there more?" even when the provider does
+            // not report a size — the old check then said "not truncated" for a
+            // 10 MB file and the model was told it had read everything.
+            var overflowed = false
             val bytes = contentResolver.openInputStream(document)?.use { input ->
-                val buffer = ByteArray(minOf(maxBytes.toLong(), if (size > 0) size else maxBytes.toLong()).toInt().coerceAtLeast(1))
+                val buffer = ByteArray(limit + 1)
                 var read = 0
                 while (read < buffer.size) {
                     val chunk = input.read(buffer, read, buffer.size - read)
                     if (chunk <= 0) break
                     read += chunk
                 }
-                buffer.copyOf(read)
+                overflowed = read > limit
+                buffer.copyOf(if (overflowed) limit else read)
             } ?: return Outcome.Failure(AppError.Unknown("unreadable"))
             Outcome.Success(
                 WorkspaceFile(
                     path = normalized,
                     content = String(bytes, Charsets.UTF_8),
                     size = if (size >= 0) size else bytes.size.toLong(),
-                    truncated = size > bytes.size,
+                    truncated = overflowed || (size >= 0 && bytes.size.toLong() < size),
                 ),
             )
         }.getOrElse { Outcome.Failure(AppError.Unknown(it.message)) }
     }
 
-    override suspend fun write(path: String, content: String, append: Boolean): Outcome<WorkspaceEntry> {
+    override suspend fun write(path: String, content: String, append: Boolean): Outcome<WorkspaceEntry> =
+        withContext(Dispatchers.IO) { writeBlocking(path, content, append) }
+
+    private suspend fun writeBlocking(path: String, content: String, append: Boolean): Outcome<WorkspaceEntry> {
         val normalized = WorkspacePaths.normalize(path)
             ?: return Outcome.Failure(AppError.InvalidInput("path"))
         if (normalized.isEmpty()) return Outcome.Failure(AppError.InvalidInput("path"))
@@ -176,7 +217,10 @@ class SafWorkspaceRepository @Inject constructor(
         }.getOrElse { Outcome.Failure(AppError.Unknown(it.message)) }
     }
 
-    override suspend fun writeBytes(path: String, bytes: ByteArray, mimeType: String): Outcome<WorkspaceEntry> {
+    override suspend fun writeBytes(path: String, bytes: ByteArray, mimeType: String): Outcome<WorkspaceEntry> =
+        withContext(Dispatchers.IO) { writeBytesBlocking(path, bytes, mimeType) }
+
+    private suspend fun writeBytesBlocking(path: String, bytes: ByteArray, mimeType: String): Outcome<WorkspaceEntry> {
         val normalized = WorkspacePaths.normalize(path)
             ?: return Outcome.Failure(AppError.InvalidInput("path"))
         if (normalized.isEmpty()) return Outcome.Failure(AppError.InvalidInput("path"))
@@ -213,7 +257,10 @@ class SafWorkspaceRepository @Inject constructor(
         }.getOrElse { Outcome.Failure(AppError.Unknown(it.message)) }
     }
 
-    override suspend fun createFolder(path: String): Outcome<WorkspaceEntry> {
+    override suspend fun createFolder(path: String): Outcome<WorkspaceEntry> =
+        withContext(Dispatchers.IO) { createFolderBlocking(path) }
+
+    private suspend fun createFolderBlocking(path: String): Outcome<WorkspaceEntry> {
         val normalized = WorkspacePaths.normalize(path)
             ?: return Outcome.Failure(AppError.InvalidInput("path"))
         if (normalized.isEmpty()) return Outcome.Failure(AppError.InvalidInput("path"))
@@ -241,7 +288,10 @@ class SafWorkspaceRepository @Inject constructor(
         }.getOrElse { Outcome.Failure(AppError.Unknown(it.message)) }
     }
 
-    override suspend fun delete(path: String): Outcome<Unit> {
+    override suspend fun delete(path: String): Outcome<Unit> =
+        withContext(Dispatchers.IO) { deleteBlocking(path) }
+
+    private suspend fun deleteBlocking(path: String): Outcome<Unit> {
         val normalized = WorkspacePaths.normalize(path)
             ?: return Outcome.Failure(AppError.InvalidInput("path"))
         if (normalized.isEmpty()) return Outcome.Failure(AppError.InvalidInput("path"))

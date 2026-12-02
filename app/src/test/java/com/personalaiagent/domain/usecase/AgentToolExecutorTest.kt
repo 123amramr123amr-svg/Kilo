@@ -2,19 +2,25 @@ package com.personalaiagent.domain.usecase
 
 import com.personalaiagent.domain.model.ToolCall
 import com.personalaiagent.domain.usecase.agent.AgentToolCatalog
+import com.personalaiagent.domain.usecase.agent.ChangeBroker
+import com.personalaiagent.domain.usecase.agent.ProjectMemory
 import com.personalaiagent.domain.usecase.agent.AgentToolExecutor
 import com.personalaiagent.domain.usecase.agent.ToolContext
+import com.personalaiagent.domain.usecase.agent.QuestionBroker
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentToolExecutorTest {
 
     private val workspace = FakeWorkspaceRepository()
-    private val executor = AgentToolExecutor(workspace, Json { ignoreUnknownKeys = true }, FakeDeviceControl(), FakeImageGeneration())
+    private val executor = testExecutor(workspace = workspace)
 
     private fun call(name: String, args: String) = ToolCall(id = "call-1", name = name, arguments = args)
 
@@ -35,6 +41,38 @@ class AgentToolExecutorTest {
         val result = executor.execute(call(AgentToolCatalog.APPEND_FILE, """{"path":"log.txt","content":"line2"}"""))
         assertTrue(result.ok)
         assertEquals("line1\nline2", workspace.files["log.txt"])
+    }
+
+    @Test
+    fun `a text file with any extension is written as-is`() = runTest {
+        // The point of the review: nothing restricts the agent to a list of types.
+        val source = "print('hi')\n"
+        val py = executor.execute(call(AgentToolCatalog.WRITE_FILE, """{"path":"tools/build.py","content":"print('hi')\n"}"""))
+        assertTrue(py.ok)
+        assertEquals(source, workspace.files["tools/build.py"])
+
+        val html = executor.execute(
+            call(AgentToolCatalog.WRITE_FILE, """{"path":"site/index.html","content":"<h1>hi</h1>"}"""),
+        )
+        assertTrue(html.ok)
+        assertEquals("<h1>hi</h1>", workspace.files["site/index.html"])
+    }
+
+    @Test
+    fun `a binary path is refused with the right tool instead of writing text`() = runTest {
+        val pdf = executor.execute(
+            call(AgentToolCatalog.WRITE_FILE, """{"path":"report.pdf","content":"%PDF-1.4 fake"}"""),
+        )
+        assertFalse(pdf.ok)
+        assertTrue(pdf.output.contains("export_pdf"))
+        assertNull(workspace.files["report.pdf"])
+
+        val apk = executor.execute(
+            call(AgentToolCatalog.WRITE_FILE, """{"path":"app.apk","content":"not really"}"""),
+        )
+        assertFalse(apk.ok)
+        assertTrue(apk.output.contains("cannot be produced on the phone"))
+        assertNull(workspace.files["app.apk"])
     }
 
     @Test
@@ -75,7 +113,7 @@ class AgentToolExecutorTest {
 
     @Test
     fun `no workspace yields a helpful message`() = runTest {
-        val empty = AgentToolExecutor(FakeWorkspaceRepository(workspace = null), Json, FakeDeviceControl(), FakeImageGeneration())
+        val empty = testExecutor(workspace = FakeWorkspaceRepository(workspace = null), json = Json)
         val result = empty.execute(call(AgentToolCatalog.LIST_FILES, "{\"path\":\"\"}"))
         assertFalse(result.ok)
         assertTrue(result.output.contains("workspace", ignoreCase = true))
@@ -92,11 +130,9 @@ class AgentToolExecutorTest {
     @Test
     fun `open_app launches the requested app`() = runTest {
         val device = FakeDeviceControl()
-        val executor = AgentToolExecutor(
-            workspace,
-            Json { ignoreUnknownKeys = true },
-            device,
-            FakeImageGeneration(),
+        val executor = testExecutor(
+            workspace = workspace,
+            device = device,
         )
         val result = executor.execute(call(AgentToolCatalog.OPEN_APP, """{"app":"WhatsApp"}"""))
         assertTrue(result.ok)
@@ -106,7 +142,7 @@ class AgentToolExecutorTest {
     @Test
     fun `unknown app reports an error without crashing`() = runTest {
         val device = FakeDeviceControl()
-        val executor = AgentToolExecutor(workspace, Json, device, FakeImageGeneration())
+        val executor = testExecutor(workspace = workspace, json = Json, device = device)
         val result = executor.execute(call(AgentToolCatalog.OPEN_APP, """{"app":"Nope"}"""))
         assertFalse(result.ok)
         assertTrue(device.actions.isEmpty())
@@ -115,7 +151,7 @@ class AgentToolExecutorTest {
     @Test
     fun `web search and url open reach the device layer`() = runTest {
         val device = FakeDeviceControl()
-        val executor = AgentToolExecutor(workspace, Json, device, FakeImageGeneration())
+        val executor = testExecutor(workspace = workspace, json = Json, device = device)
         executor.execute(call(AgentToolCatalog.WEB_SEARCH, """{"query":"طقس الغردقة"}"""))
         executor.execute(call(AgentToolCatalog.OPEN_URL, """{"url":"example.com"}"""))
         assertEquals(listOf("web_search:طقس الغردقة", "open_url:example.com"), device.actions)
@@ -124,7 +160,7 @@ class AgentToolExecutorTest {
     @Test
     fun `generate_image saves the picture into the workspace`() = runTest {
         val generator = FakeImageGeneration()
-        val executor = AgentToolExecutor(workspace, Json, FakeDeviceControl(), generator)
+        val executor = testExecutor(workspace = workspace, json = Json, image = generator)
         val result = executor.execute(
             call(AgentToolCatalog.GENERATE_IMAGE, """{"prompt":"قطة زرقاء","file_name":"cat.png"}"""),
             ToolContext(providerId = "p1", modelId = "gpt-image-1"),
@@ -136,7 +172,7 @@ class AgentToolExecutorTest {
 
     @Test
     fun `generate_image without a provider fails clearly`() = runTest {
-        val executor = AgentToolExecutor(workspace, Json, FakeDeviceControl(), FakeImageGeneration())
+        val executor = testExecutor(workspace = workspace, json = Json)
         val result = executor.execute(call(AgentToolCatalog.GENERATE_IMAGE, """{"prompt":"x"}"""))
         assertFalse(result.ok)
     }
@@ -153,11 +189,264 @@ class AgentToolExecutorTest {
 
     @Test
     fun `catalog exposes json schemas and a system prompt`() {
-        assertEquals(11, AgentToolCatalog.tools.size)
+        assertEquals(22, AgentToolCatalog.tools.size)
         AgentToolCatalog.tools.forEach { tool ->
             val schema = Json.parseToJsonElement(tool.parametersJson)
             assertTrue(schema.toString().contains("object"))
         }
         assertTrue(AgentToolCatalog.systemPrompt("My files").contains("My files"))
+    }
+
+    // ------------------------------------------------------- phase-9 tool surface
+
+    @Test
+    fun `edit replaces a unique match and keeps the rest`() = runTest {
+        workspace.files["a.txt"] = "one\ntwo\nthree"
+        val result = executor.execute(
+            call(AgentToolCatalog.EDIT, """{"path":"a.txt","old_string":"two","new_string":"TWO"}"""),
+        )
+        assertTrue(result.ok)
+        assertEquals("one\nTWO\nthree", workspace.files["a.txt"])
+    }
+
+    @Test
+    fun `edit refuses an ambiguous match instead of guessing`() = runTest {
+        workspace.files["a.txt"] = "x\nx"
+        val result = executor.execute(
+            call(AgentToolCatalog.EDIT, """{"path":"a.txt","old_string":"x","new_string":"y"}"""),
+        )
+        assertFalse(result.ok)
+        assertEquals("x\nx", workspace.files["a.txt"])
+    }
+
+    @Test
+    fun `edit with replace_all changes every occurrence`() = runTest {
+        workspace.files["a.txt"] = "x x x"
+        val result = executor.execute(
+            call(
+                AgentToolCatalog.EDIT,
+                """{"path":"a.txt","old_string":"x","new_string":"y","replace_all":true}""",
+            ),
+        )
+        assertTrue(result.ok)
+        assertEquals("y y y", workspace.files["a.txt"])
+    }
+
+    @Test
+    fun `patch applies all edits or none`() = runTest {
+        workspace.files["a.txt"] = "alpha\nbeta"
+        val ok = executor.execute(
+            call(
+                AgentToolCatalog.PATCH,
+                """{"path":"a.txt","edits":[{"old_string":"alpha","new_string":"A"},{"old_string":"beta","new_string":"B"}]}""",
+            ),
+        )
+        assertTrue(ok.ok)
+        assertEquals("A\nB", workspace.files["a.txt"])
+
+        val failed = executor.execute(
+            call(
+                AgentToolCatalog.PATCH,
+                """{"path":"a.txt","edits":[{"old_string":"A","new_string":"Z"},{"old_string":"missing","new_string":"Q"}]}""",
+            ),
+        )
+        assertFalse(failed.ok)
+        assertEquals("A\nB", workspace.files["a.txt"])
+    }
+
+    @Test
+    fun `grep finds the line and reports path and number`() = runTest {
+        workspace.files["src/Main.kt"] = "fun main() {}\nval x = 42"
+        workspace.files["src/Other.kt"] = "val y = 1"
+        val result = executor.execute(call(AgentToolCatalog.GREP, """{"pattern":"42"}"""))
+        assertTrue(result.ok)
+        assertTrue(result.output.contains("src/Main.kt:2"))
+        assertFalse(result.output.contains("Other.kt"))
+    }
+
+    @Test
+    fun `glob matches root files with a leading double star`() = runTest {
+        workspace.files["build.gradle.kts"] = "x"
+        workspace.files["app/src/Main.kt"] = "y"
+        val result = executor.execute(call(AgentToolCatalog.GLOB, """{"pattern":"**/*.kt"}"""))
+        assertTrue(result.ok)
+        assertTrue(result.output.contains("app/src/Main.kt"))
+        assertFalse(result.output.contains("build.gradle.kts"))
+    }
+
+    @Test
+    fun `shell runs through the injected executor and reports the workdir`() = runTest {
+        val shell = FakeShellExecutor()
+        val executor = testExecutor(workspace = workspace, shell = shell)
+        val result = executor.execute(call(AgentToolCatalog.SHELL, """{"command":"ls -la","timeout_seconds":5}"""))
+        assertTrue(result.ok)
+        assertEquals(listOf("ls -la"), shell.commands)
+        assertEquals(5_000L, shell.lastTimeout)
+    }
+
+    @Test
+    fun `shell refuses a destructive command before touching the device`() = runTest {
+        val shell = FakeShellExecutor()
+        val executor = testExecutor(workspace = workspace, shell = shell)
+        val result = executor.execute(call(AgentToolCatalog.SHELL, """{"command":"rm -rf /"}"""))
+        assertFalse(result.ok)
+        assertTrue(shell.commands.isEmpty())
+    }
+
+    @Test
+    fun `skill without a name lists what is installed`() = runTest {
+        val result = executor.execute(call(AgentToolCatalog.SKILL, "{}"))
+        assertTrue(result.ok)
+        assertTrue(result.output.contains("code-review"))
+    }
+
+    @Test
+    fun `skill with a name returns its body`() = runTest {
+        val result = executor.execute(call(AgentToolCatalog.SKILL, """{"name":"code-review"}"""))
+        assertTrue(result.ok)
+        assertTrue(result.output.contains("list real problems"))
+    }
+
+    @Test
+    fun `skill with an unknown name says so and lists the real ones`() = runTest {
+        val result = executor.execute(call(AgentToolCatalog.SKILL, """{"name":"nope"}"""))
+        assertFalse(result.ok)
+        assertTrue(result.output.contains("code-review"))
+    }
+
+    @Test
+    fun `diagnostics flags an unclosed bracket`() = runTest {
+        workspace.files["Main.kt"] = "fun main() {\n    println(1)\n"
+        val result = executor.execute(call(AgentToolCatalog.DIAGNOSTICS, """{"path":"Main.kt"}"""))
+        assertTrue(result.output.contains("never closed") || result.output.contains("unclosed"))
+    }
+
+    @Test
+    fun `question suspends until the user answers`() = runTest {
+        val broker = QuestionBroker()
+        val executor = testExecutor(workspace = workspace, questions = broker)
+        val pending = async { executor.execute(call(AgentToolCatalog.QUESTION, """{"question":"Which file?"}""")) }
+        // The broker publishes the question, the "user" answers it.
+        val asked = broker.pending.first { it != null }!!
+        assertEquals("Which file?", asked.question)
+        broker.answer("a.txt")
+        val result = pending.await()
+        assertTrue(result.ok)
+        assertTrue(result.output.contains("a.txt"))
+    }
+
+    // ------------------------------------------------------- the approval gate
+
+    @Test
+    fun `a write waits for the user and only then changes the file`() = runTest {
+        val settings = FakeSettingsRepository()
+        val changes = ChangeBroker(settings)
+        val checkpoints = FakeCheckpointStore()
+        val gated = testExecutor(
+            workspace = workspace,
+            settings = settings,
+            changes = changes,
+            checkpoints = checkpoints,
+        )
+
+        val pending = async {
+            gated.execute(call(AgentToolCatalog.WRITE_FILE, """{"path":"gated.txt","content":"hi"}"""))
+        }
+        changes.pending.first { it != null }
+
+        // Nothing has been written while the dialog is up.
+        assertFalse(workspace.files.containsKey("gated.txt"))
+        assertEquals("gated.txt", changes.pending.value!!.path)
+        assertEquals(1, changes.pending.value!!.diff.added)
+
+        changes.approve()
+        val result = pending.await()
+        assertTrue(result.ok)
+        assertEquals("hi", workspace.files["gated.txt"])
+        assertEquals(1, checkpoints.entries.size)
+        assertNull(checkpoints.entries.first().before)
+    }
+
+    @Test
+    fun `a rejected write tells the model nothing changed`() = runTest {
+        val settings = FakeSettingsRepository()
+        val changes = ChangeBroker(settings)
+        val checkpoints = FakeCheckpointStore()
+        val gated = testExecutor(
+            workspace = workspace,
+            settings = settings,
+            changes = changes,
+            checkpoints = checkpoints,
+        )
+        workspace.files["keep.txt"] = "original"
+
+        val pending = async {
+            gated.execute(call(AgentToolCatalog.WRITE_FILE, """{"path":"keep.txt","content":"overwritten"}"""))
+        }
+        changes.pending.first { it != null }
+        changes.reject()
+
+        val result = pending.await()
+        assertFalse(result.ok)
+        assertTrue(result.output.contains("NOT modified"))
+        assertEquals("original", workspace.files["keep.txt"])
+        assertTrue(checkpoints.entries.isEmpty())
+    }
+
+    @Test
+    fun `an approved edit records the text it replaced`() = runTest {
+        val settings = FakeSettingsRepository()
+        val changes = ChangeBroker(settings)
+        val checkpoints = FakeCheckpointStore()
+        val gated = testExecutor(
+            workspace = workspace,
+            settings = settings,
+            changes = changes,
+            checkpoints = checkpoints,
+        )
+        workspace.files["doc.txt"] = "one\ntwo\n"
+
+        val pending = async {
+            gated.execute(
+                call(
+                    AgentToolCatalog.EDIT,
+                    """{"path":"doc.txt","old_string":"two","new_string":"2"}""",
+                ),
+            )
+        }
+        changes.pending.first { it != null }
+        changes.approve()
+        assertTrue(pending.await().ok)
+
+        assertEquals("one\n2\n", workspace.files["doc.txt"])
+        assertEquals("one\ntwo\n", checkpoints.entries.first().before)
+    }
+
+    @Test
+    fun `remember writes a rule into AURA dot md and can be undone`() = runTest {
+        val checkpoints = FakeCheckpointStore()
+        val withMemory = testExecutor(workspace = workspace, checkpoints = checkpoints)
+
+        val result = withMemory.execute(
+            call(AgentToolCatalog.REMEMBER, """{"note":"always answer in Egyptian Arabic"}"""),
+        )
+        assertTrue(result.ok)
+        assertTrue(workspace.files[ProjectMemory.FILE_NAME].orEmpty().contains("Egyptian Arabic"))
+        assertEquals(ProjectMemory.FILE_NAME, checkpoints.entries.single().path)
+        assertNull(checkpoints.entries.single().before)
+    }
+
+    @Test
+    fun `a tool that throws costs the call, not the whole answer`() = runTest {
+        val device = FakeDeviceControl().apply { throwOnOpen = IllegalStateException("OEM intent exploded") }
+        val executor = testExecutor(workspace = workspace, device = device)
+
+        val result = executor.execute(call(AgentToolCatalog.OPEN_APP, """{"app":"WhatsApp"}"""))
+
+        assertFalse(result.ok)
+        assertTrue(result.output.startsWith("ERROR"))
+        assertTrue(result.output.contains("OEM intent exploded"))
+        // The executor is still usable afterwards.
+        assertTrue(executor.execute(call(AgentToolCatalog.LIST_FILES, "{}")).ok)
     }
 }

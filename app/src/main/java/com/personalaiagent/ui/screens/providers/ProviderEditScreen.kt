@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalaiagent.R
+import com.personalaiagent.ui.util.SecureScreen
 import com.personalaiagent.domain.model.ProviderKind
 import com.personalaiagent.ui.components.BrandTopBar
 import com.personalaiagent.ui.components.ChoiceChip
@@ -72,6 +73,8 @@ fun ProviderEditScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val savedMessage = stringResource(R.string.providers_saved)
     var showKey by remember { mutableStateOf(false) }
+    // The key can be revealed here; keep it out of screenshots and recents.
+    SecureScreen()
 
     val modelsSavedTemplate = stringResource(R.string.providers_models_saved)
 

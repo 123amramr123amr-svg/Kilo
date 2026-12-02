@@ -1,13 +1,14 @@
-# Personal AI Agent — المساعد الذكي الشخصي
+# AURA — أورا
 
-A native Android app (Kotlin + Jetpack Compose + Material 3) that talks to the AI
+**AURA** is a native Android app (Kotlin + Jetpack Compose + Material 3) with the calm of an
+old museum: sand, parchment, ink and one gold. It talks to the AI
 providers **you** configure. Conversations, providers and logs stay in a local
 database; API keys are encrypted with the Android Keystore and never leave the
 device. There is no first-party server, no account, no analytics.
 
 <p align="center">
-  <em>Phase 1: full UI, local data layer, provider clients, execution log, tests.</em><br/>
-  <a href="https://github.com/123amramr123amr-svg/Kilo/actions/workflows/android.yml"><img alt="Android CI" src="https://github.com/123amramr123amr-svg/Kilo/actions/workflows/android.yml/badge.svg?branch=arena%2F93372d4c-kilo"/></a>
+  <em>Nine screens, a pyramid mark, a live “what is the agent doing” panel, and a real test suite.</em><br/>
+  <a href="https://github.com/123amramr123amr-svg/Kilo/actions/workflows/android.yml"><img alt="Android CI" src="https://github.com/123amramr123amr-svg/Kilo/actions/workflows/android.yml/badge.svg?branch=arena%2F89eb7ff1-kilo"/></a>
 </p>
 
 ## Try it on your phone (no build needed)
@@ -16,7 +17,7 @@ device. There is no first-party server, no account, no analytics.
    <https://github.com/123amramr123amr-svg/Kilo/releases/download/phase1-debug/personal-ai-agent-debug.apk>
 2. Allow your browser to install unknown apps when prompted
    (Settings → Apps → Special access → Install unknown apps).
-3. Install and open **Personal AI Agent** (debug build, `com.personalaiagent.debug`,
+3. Install and open **AURA** (debug build, `com.personalaiagent.debug`,
    Android 8.0 / API 26 or newer).
 4. Pick العربية or English → **المحادثة → تهيئة المزوّد** → choose a preset (OpenAI,
    Anthropic, Gemini, Groq, DeepSeek) → paste your own API key → **اختبار الاتصال** → save.
@@ -26,14 +27,28 @@ The APK is rebuilt and re-published by CI on every push to this branch. It is a
 **debug-signed** build and it contains **no API keys** — you add your own provider key
 inside the app, where it is encrypted with the Android Keystore.
 
-Verified in CI: build **success**, unit tests **56/56 passing** (see
+Verified in CI: build **success**, unit tests **147/147 passing** (see
 [`docs/VERIFICATION.md`](docs/VERIFICATION.md)).
 
 ## Feature highlights
 
-- **Modern light UI by default** — white cards, soft lavender page, blue/purple accents,
-  rounded surfaces and rich typography (headings, lists, code) in answers. Dark (midnight)
-  and AMOLED themes remain one tap away in Settings. Responsive for phones and tablets.
+- **The AURA look** — sand page, parchment cards, ink text and old gold accents, with a serif
+  display face for headings; the pyramid mark (Canvas) is the launcher icon, the splash and the
+  in-app emblem. Dark (burnt umber) and AMOLED themes remain one tap away in Settings.
+  Responsive for phones and tablets.
+- **Every conversation is saved with a name** — a history list with the last message, when
+  it happened, how many messages it holds, search across names *and* messages, pin, rename
+  and delete. Opening one resumes exactly where it stopped.
+- **Fewer false errors** — the provider's own sentence, its HTTP status and its `Retry-After`
+  header are kept and shown; 429/5xx/timeouts/dropped streams retry up to 4 times with
+  backoff (and the provider's own wait); an empty quota or a bad key is never retried; a
+  conversation that is too long is shortened once and sent again.
+- **Show me what the model is doing** — the panel above the composer streams the model's own
+  reasoning (`reasoning_content`), the plan, and every tool step with what went in (`→`) and
+  what came back (`←`). Hide it from the panel or from Settings; the choice is remembered.
+- **Fewer wasted round trips** — the “review before answering” step is now opt-in, so replies
+  start immediately; a stream cut off without its terminator is retried instead of saved, and a
+  truncated answer can be continued with «أكمل الإجابة».
 - **Arabic (RTL) and English (LTR)** — full string parity, mirrored layouts/icons,
   per-app language switching without restarting into a wrong direction.
 - **Streaming chat** with a composer, model picker, microphone and stop button.
@@ -50,8 +65,22 @@ Verified in CI: build **success**, unit tests **56/56 passing** (see
 - **Background execution**: tasks continue when you leave the app (foreground service +
   app-scoped run controller) and a stop button is always on screen.
 - **Opens apps & searches**: `list_apps`, `open_app`, `web_search`, `open_url`.
-- **Reviews images and PDFs**: attach a photo or a PDF (pages are rasterised on device) and
-  a vision model reads it.
+- **Reads documents, not just pictures**: a typed PDF's text layer is extracted on the phone
+  and sent as *text* — any page count, no image tokens, and it works even with a model that
+  has no vision; a scanned PDF falls back to a rasteriser (10 pages, and the label says so);
+  plain text/code/CSV/JSON files are read whole. Nothing is cut silently: the model is told
+  exactly how much was omitted.
+- **Ten shell-style tools**: `read` (line numbers), `edit` (refuses an ambiguous match),
+  `patch` (all-or-nothing), `grep`, `glob` (`**` crosses folders), `shell` (the real Android
+  shell in a real working directory, deny-list, timeouts, no root/PTY/python — said plainly),
+  `diagnostics` (JSON/XML/brackets/quotes — shape, not a compiler), `question` (blocks the run
+  until you answer), `skill` (loads instructions on demand) and the file tools below.
+- **Skills** — bundled markdown instructions (`code-review`, `port-from-project`,
+  `skill-creator`, `spike`, `systematic-debugging`, `pdf-and-docs`) that the agent loads only
+  when a task needs them. Settings lists them with their triggers, deletes them, and
+  «إضافة مهارة +» writes a new one into the app.
+- **Token usage you can see**: a count under every answer, a running total for the
+  conversation in the composer, and a total on each card in the history list.
 - **Creates images**: `generate_image` calls `/images/generations` and saves the picture
   into your workspace.
 - **Model switcher above the input**: every connected model, one tap, across providers.
@@ -59,10 +88,33 @@ Verified in CI: build **success**, unit tests **56/56 passing** (see
   provider's model names appear as a checklist. Tick the ones you want; they are saved with
   the provider and show up in the app immediately.
 - **The phone is the agent's workspace**: pick a folder with the system folder picker, then
-  the agent can *create, read, append to and delete* real files in it through six tools
-  (`list_files`, `read_file`, `write_file`, `append_file`, `create_folder`, `delete_path`).
+  the agent can *create, read, edit, patch, search and delete* real files in it through the
+  file tools (`list_files`, `read_file`, `write_file`, `append_file`, `create_folder`,
+  `delete_path`, plus `read`, `edit`, `patch`, `grep`, `glob`, `diagnostics`).
   Every tool call is shown in the chat and recorded as an `EXECUTE_TOOL` step in the
   execution log.
+- **«مشاركة إلى Kilo» / Share to Kilo**: the app is a share target for plain text, so a link,
+  a message or an email opens the composer with the text already in it — never sent on its
+  own, and no new permission. One tap from Chrome, WhatsApp or Gmail into a question.
+- **The answer finds you**: when a run finishes while the app is in the background, a
+  notification says so and opens the conversation — silent while you are looking at the
+  screen, and never carrying the prompt or the answer (hidden even on the lock screen).
+- **Prompt library**: save the instruction you keep retyping (the bookmark in the composer),
+  then insert it with one tap from the book icon — stored in Room, never uploaded, three
+  ready-made prompts seeded once.
+- **Search inside a conversation**: Arabic-aware folding (أ/إ/آ→ا, ى/ي, ة/ه, diacritics,
+  tatweel) so «احمد» finds «أحمد»; results are snippets and tapping one scrolls to the
+  message and highlights it.
+- **Scheduled tasks**: «every morning at 8, summarise the news» — a daily prompt that runs
+  through the same chat pipeline (same model, memory and error handling), lands in your
+  history, and notifies you. WorkManager, with the honest limits written down: the system
+  may delay background work on a sleeping phone, and steps that need your approval wait.
+- **Faster replies, measured**: the prompt is ordered so the provider can cache it
+  (stable rules and tool catalog first, the memory of other chats — sent on the first turn
+  only — last), and old tool output is shortened instead of being re-uploaded on every round.
+  The execution log now shows **first-token latency and characters/second** per round, and says
+  `sent as one block` when a provider ignores `stream=true` — which is the real reason a
+  "streaming" chat can look like it waits for the end.
 
 ## Requirements
 
@@ -117,6 +169,11 @@ app/src/main/java/com/personalaiagent/
 └── ui/                    theme, components, navigation, screens/, util
 app/src/test/java/com/personalaiagent/   unit tests
 docs/PHASE1.md                           implementation report & limitations
+docs/PHASE13.md                          the team of agents (roles pipeline)
+docs/PHASE14.md                          code review, 6 fixes, prompt caching, chat polish
+docs/PHASE15.md                          credit + contact, transport and screen security
+docs/PHASE16.md                          share target, run notifications, prompt library, in-chat search, schedules
+docs/PHASE17.md                          cache-friendly prompt, trimmed tool output, measured speed, answer rules
 ```
 
 ## Security model (summary)
@@ -164,4 +221,67 @@ compatibility constraints and the list of known limitations,
 background runs, app/URL tools, image & PDF support and image generation, and
 [`docs/PHASE4.md`](docs/PHASE4.md) for the provider/model-saving fixes (real HTTP
 status codes instead of a generic error, applying model ticks without a second
-network call).
+network call), and [`docs/PHASE5.md`](docs/PHASE5.md) for the model picker before a
+new chat, conversation memory, run recovery and the agent-activity panel, and
+[`docs/PHASE6.md`](docs/PHASE6.md) for the AURA identity (sand/ink/gold, serif type, pyramid
+icon), the rewritten activity panel with the model's reasoning, the request to hide it, and the
+speed/connection fixes, and [`docs/PHASE7.md`](docs/PHASE7.md) for the real error causes
+(backoff, `Retry-After`, context trimming), the conversation history with names and search,
+the rebuilt composer, and the comparison with claude-code / OpenMinis / ai-manus.
+[`docs/PHASE8.md`](docs/PHASE8.md) covers the ten tools, the skills (and why custom commands
+are *not* built), the token counters and the document pipeline — with the limits stated.
+[`docs/CLAUDE-CODE-STUDY.md`](docs/CLAUDE-CODE-STUDY.md) is the deep study of Claude Code
+(official docs, the CHANGELOG, the skills/plugins repos, popular issues and community
+reviews) with the comparison table and the priority list it produced.
+[`docs/PHASE11.md`](docs/PHASE11.md) implements the three items at the top of that list:
+the agent now **proposes a diff and waits for you** before touching a file, every write
+is **undoable from the chat**, and `AURA.md` gives it a **memory that survives a new
+conversation**. [`docs/PHASE12.md`](docs/PHASE12.md) is the full code review that
+followed: twelve real defects fixed (a watchdog that killed runs while a diff was on
+screen, main-thread document IO, a stopped answer losing its text, silently lost undo
+history, …) plus the diff fold and restore confirmation.
+[`docs/PHASE13.md`](docs/PHASE13.md) adds the **team of agents**: researcher → analyst →
+builder → reviewer, each one on its **own model, key and base URL**, run in order from a
+switch in the chat (off by default), with live per-role stages, a “test this role” call,
+and a real `v1 → v2` database migration so existing installs keep their data.
+
+The design page from phase 6 lives at
+[`docs/PHASE14.md`](docs/PHASE14.md) is the phase-14 review of the whole app: six real
+defects fixed (the team surviving “delete all data”, backups silently dropping the team,
+orphan models after deleting a provider, “Retry” offered for errors a retry cannot fix, the
+list yanking the user down while they read, and a backup schema that could not carry the
+team), **Anthropic prompt caching** for the system prompt and tool schemas with an automatic
+fallback for gateways that reject it, and a more practical chat: regenerate the last answer,
+copy any answer, day dividers with per-message times, model-aware starters in the empty chat,
+a jump-to-newest pill, a header that says what will answer, and a real PDF writer (`export_pdf`) — A4, page numbers,
+headings, bullets, code blocks and correct Arabic shaping — so “make me a PDF” produces an
+actual PDF instead of an `.html` file. `write_file` now refuses a binary path with the reason
+and the right tool, and the agent says plainly that an APK cannot be built on a phone.
+
+[`docs/PHASE15.md`](docs/PHASE15.md) signs the app with its author — **تم بناؤه من قبل عمرو أحمد · Amr Ahmed**
+in Settings and on the very first screen — and adds **Contact us**
+(a pre-filled mail to `amrahmedssupprt@gmail.com` with version/device lines and an explicit
+"do not send API keys" warning, plus a copy fallback when no mail app exists), and hardens the
+transport: an explicit `network_security_config` (TLS everywhere, plain http only for a server
+on the same phone), one shared URL rule for providers and team roles, no redirects on the HTTP
+client, no plaintext image fetches, `FLAG_SECURE` on the three screens where a key can appear,
+and a lock-screen-hidden run notification.
+
+[`docs/PHASE16.md`](docs/PHASE16.md) turns every other app's share button into an entry point
+(«مشاركة إلى Kilo» — text only, never auto-sent, no new permission), adds a run-finished
+notification that is silent while the app is on screen and content-free on the lock screen,
+a **prompt library** in the composer, **search inside a conversation** with Arabic-aware
+folding (so «احمد» finds «أحمد»), and **daily scheduled tasks** on WorkManager that run through
+the same chat pipeline and report their outcome — with the battery and honour-system limits
+stated instead of hidden. Room moved to v3 with an additive migration.
+
+The design page from phase 6 lives at
+[`design/aura-preview.html`](design/aura-preview.html).
+
+[`docs/PHASE17.md`](docs/PHASE17.md) is about how a reply *feels*: the system prompt is now
+ordered as a cacheable prefix (rules → user prompt → AURA.md → tool catalog → memory of other
+chats, which is only attached to the first turn), older tool results are shortened instead of
+being re-sent verbatim on every round, five answer rules shape every reply (language, no
+preamble, length, honesty about uncertainty, phone-friendly formatting), and the execution log
+reports **first-token latency, characters/second and `sent as one block`**. No new switches:
+everything is on, and measured instead of guessed.

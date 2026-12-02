@@ -3,6 +3,7 @@ package com.personalaiagent.ui.navigation
 object Routes {
     const val ONBOARDING = "onboarding"
     const val CHAT = "chat"
+    const val HISTORY = "history"
     const val MODELS = "models"
     const val MODEL_SETTINGS = "model_settings/{modelId}"
     const val PROVIDERS = "providers"
@@ -18,6 +19,9 @@ object Routes {
     const val TASK_DETAIL = "task_detail/{taskId}"
     const val VOICE = "voice"
     const val WORKSPACE = "workspace"
+    const val TEAM = "team"
+    const val TEAM_ROLE_EDIT = "team_role?roleId={roleId}"
+    const val SCHEDULES = "schedules"
 
     fun modelSettings(modelId: String) = "model_settings/${encode(modelId)}"
 
@@ -31,6 +35,10 @@ object Routes {
         if (providerId.isNullOrBlank()) "provider_edit" else "provider_edit?providerId=${encode(providerId)}"
 
     fun taskDetail(taskId: String) = "task_detail/${encode(taskId)}"
+
+    /** `null` opens the form for a brand-new role, never a literal `{roleId}`. */
+    fun teamRole(roleId: String?) =
+        if (roleId.isNullOrBlank()) "team_role" else "team_role?roleId=${encode(roleId)}"
 
     private const val HEX = "0123456789ABCDEF"
 

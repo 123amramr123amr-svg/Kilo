@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,6 +26,17 @@ import okhttp3.Response
  */
 class HttpEngine(private val client: OkHttpClient) {
 
+    /**
+     * Same connection pool, but without a read timeout: long "thinking" models
+     * legitimately stay silent for a while before the first token, and the
+     * previous 90 s limit was reported to the user as "the provider timed out".
+     */
+    private val streamingClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .build()
+    }
+
     /** Streams raw SSE events. Cancelling the collector cancels the HTTP call. */
     fun streamEvents(
         url: String,
@@ -32,7 +44,11 @@ class HttpEngine(private val client: OkHttpClient) {
         jsonBody: String,
     ): Flow<SseEvent> = callbackFlow {
         val parser = SseStreamParser()
-        val call = client.newCall(buildRequest(url, headers, jsonBody))
+        // A stream is not a request/response: the model may think for a minute
+        // before the first token. The read timeout must not fire during that
+        // silence — the run watchdog (120 s with no event at all) is what
+        // decides a stream is dead.
+        val call = streamingClient.newCall(buildRequest(url, headers, jsonBody))
 
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
@@ -42,7 +58,7 @@ class HttpEngine(private val client: OkHttpClient) {
             override fun onResponse(call: Call, response: Response) {
                 response.use { resp ->
                     if (!resp.isSuccessful) {
-                        close(ProviderException(httpStatusToAppError(resp.code)))
+                        close(failureOf(resp))
                         return
                     }
                     val source = resp.body?.source()
@@ -89,7 +105,13 @@ class HttpEngine(private val client: OkHttpClient) {
 
     /** Downloads a small binary resource (e.g. a generated image URL). */
     suspend fun getBytes(url: String): ByteArray {
-        val request = Request.Builder().url(url).get().build()
+        // The URL comes from the provider's own response. Only a TLS address (or a
+        // loopback one, which never leaves the device) may be fetched, so a hostile
+        // or buggy provider cannot turn the app into a plaintext fetch proxy.
+        val parsed = url.toHttpUrlOrNull() ?: throw java.io.IOException("invalid image url")
+        val allowed = parsed.isHttps || parsed.host in LOOPBACK_HOSTS
+        if (!allowed) throw java.io.IOException("refused a cleartext image url")
+        val request = Request.Builder().url(parsed).get().build()
         val call = client.newCall(request)
         val response = suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
@@ -108,7 +130,7 @@ class HttpEngine(private val client: OkHttpClient) {
             })
         }
         response.use { resp ->
-            if (!resp.isSuccessful) throw ProviderException(httpStatusToAppError(resp.code))
+            if (!resp.isSuccessful) throw failureOf(resp)
             return resp.body?.bytes() ?: throw ProviderException(com.personalaiagent.core.AppError.Parse)
         }
     }
@@ -133,7 +155,7 @@ class HttpEngine(private val client: OkHttpClient) {
         }
 
         response.use { resp ->
-            if (!resp.isSuccessful) throw ProviderException(httpStatusToAppError(resp.code))
+            if (!resp.isSuccessful) throw failureOf(resp)
             return resp.body?.string() ?: throw ProviderException(com.personalaiagent.core.AppError.Parse)
         }
     }
@@ -147,7 +169,30 @@ class HttpEngine(private val client: OkHttpClient) {
             .build()
     }
 
+    /**
+     * Reads an error response once and keeps everything the UI needs: the HTTP
+     * status, the provider's own sentence and the `Retry-After` hint.
+     */
+    private fun failureOf(resp: Response): ProviderException {
+        val retryAfter = ProviderErrors.retryAfterSeconds(
+            resp.header("Retry-After")
+                ?: resp.header("x-ratelimit-reset-requests")
+                ?: resp.header("x-ratelimit-reset"),
+        )
+        val body = runCatching {
+            resp.peekBody(ERROR_BODY_LIMIT).string()
+        }.getOrNull()
+        val error = ProviderErrors.toAppError(resp.code, body, retryAfter)
+        return ProviderException(error, retryAfterSeconds = retryAfter, httpCode = resp.code)
+    }
+
     private companion object {
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        /** Enough of an error page to read the sentence, never the whole body. */
+        const val ERROR_BODY_LIMIT = 8_192L
+
+        /** Hosts where a plain-http image URL is still acceptable: it never leaves the phone. */
+        val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1")
     }
 }

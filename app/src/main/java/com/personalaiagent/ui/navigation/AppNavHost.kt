@@ -1,6 +1,18 @@
 package com.personalaiagent.ui.navigation
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
@@ -43,14 +55,18 @@ import com.personalaiagent.ui.screens.account.PrivacyScreen
 import com.personalaiagent.ui.screens.account.ProfileScreen
 import com.personalaiagent.ui.screens.chat.ChatScreen
 import com.personalaiagent.ui.screens.chat.ChatViewModel
+import com.personalaiagent.ui.screens.history.ConversationHistoryScreen
 import com.personalaiagent.ui.screens.models.ModelSettingsScreen
 import com.personalaiagent.ui.screens.models.ModelsScreen
 import com.personalaiagent.ui.screens.onboarding.OnboardingScreen
 import com.personalaiagent.ui.screens.permissions.PermissionsScreen
 import com.personalaiagent.ui.screens.providers.ProviderEditScreen
 import com.personalaiagent.ui.screens.providers.ProvidersScreen
+import com.personalaiagent.ui.screens.schedules.SchedulesScreen
 import com.personalaiagent.ui.screens.settings.SettingsScreen
 import com.personalaiagent.ui.screens.tasks.TaskDetailScreen
+import com.personalaiagent.ui.screens.team.TeamRoleEditScreen
+import com.personalaiagent.ui.screens.team.TeamScreen
 import com.personalaiagent.ui.screens.tasks.TaskLogScreen
 import com.personalaiagent.ui.screens.voice.VoiceScreen
 import com.personalaiagent.ui.screens.workspace.WorkspaceScreen
@@ -63,9 +79,22 @@ fun AppNavHost(
     modifier: Modifier = Modifier,
 ) {
     val navController = rememberNavController()
+    val mainViewModel: MainViewModel = hiltViewModel()
+    val shared by mainViewModel.pendingShare.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: Routes.CHAT
     val showBottomBar = currentRoute in Routes.topLevel
+
+    // "Share → Kilo" landed while the user was in Settings: bring the chat forward
+    // so the text is where it is about to be inserted.
+    LaunchedEffect(shared) {
+        if (shared != null && navController.currentDestination?.route != Routes.CHAT) {
+            navController.navigate(Routes.CHAT) {
+                popUpTo(Routes.CHAT) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    }
 
     AppBackdrop(modifier = modifier) {
         Scaffold(
@@ -89,10 +118,28 @@ fun AppNavHost(
                 }
             },
         ) { innerPadding ->
+            // Explicit, short transitions: the default cut between screens felt
+            // abrupt and made every tap read as a jump.
             NavHost(
                 navController = navController,
                 startDestination = if (settings.onboardingCompleted) Routes.CHAT else Routes.ONBOARDING,
                 modifier = Modifier.padding(innerPadding),
+                enterTransition = {
+                    fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                        slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 12 }
+                },
+                exitTransition = {
+                    fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                        slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 16 }
+                },
+                popEnterTransition = {
+                    fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                        slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 12 }
+                },
+                popExitTransition = {
+                    fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                        slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 16 }
+                },
             ) {
                 composable(Routes.ONBOARDING) {
                     OnboardingScreen(
@@ -114,6 +161,18 @@ fun AppNavHost(
                             entry.savedStateHandle["voice_text"] = null
                         }
                     }
+                    // The history screen asks the chat entry to open an old
+                    // conversation through this handle, so the route stays simple.
+                    val openConversationFlow =
+                        entry.savedStateHandle.getStateFlow<String?>("open_conversation", null)
+                    val openConversationId by openConversationFlow.collectAsStateWithLifecycle()
+                    LaunchedEffect(openConversationId) {
+                        openConversationId?.let { id ->
+                            // An empty id means "start a new chat" (the + button).
+                            if (id.isBlank()) chatViewModel.newChat() else chatViewModel.openConversation(id)
+                            entry.savedStateHandle["open_conversation"] = null
+                        }
+                    }
                     ChatScreen(
                         viewModel = chatViewModel,
                         onOpenProviders = { navController.navigate(Routes.providerEdit(null)) },
@@ -126,6 +185,29 @@ fun AppNavHost(
                         onOpenTaskLog = { navController.navigate(Routes.TASKS) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
                         onOpenWorkspace = { navController.navigate(Routes.WORKSPACE) },
+                        onOpenHistory = {
+                            navController.navigate(Routes.HISTORY) { launchSingleTop = true }
+                        },
+                    )
+                }
+
+                composable(Routes.HISTORY) {
+                    ConversationHistoryScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenConversation = { conversationId ->
+                            runCatching {
+                                val chatEntry = navController.getBackStackEntry(Routes.CHAT)
+                                chatEntry.savedStateHandle["open_conversation"] = conversationId
+                            }
+                            navController.popBackStack(Routes.CHAT, inclusive = false)
+                        },
+                        onNewChat = {
+                            runCatching {
+                                val chatEntry = navController.getBackStackEntry(Routes.CHAT)
+                                chatEntry.savedStateHandle["open_conversation"] = ""
+                            }
+                            navController.popBackStack(Routes.CHAT, inclusive = false)
+                        },
                     )
                 }
 
@@ -168,6 +250,10 @@ fun AppNavHost(
                     )
                 }
 
+                composable(Routes.SCHEDULES) {
+                    SchedulesScreen(onBack = { navController.popBackStack() })
+                }
+
                 composable(Routes.SETTINGS) {
                     SettingsScreen(
                         onOpenProviders = { navController.navigate(Routes.PROVIDERS) },
@@ -175,12 +261,38 @@ fun AppNavHost(
                         onOpenTaskLog = { navController.navigate(Routes.TASKS) },
                         onOpenAccount = { navController.navigate(Routes.ACCOUNT) },
                         onOpenModels = { navController.navigate(Routes.MODELS) { launchSingleTop = true } },
+                        onOpenTeam = { navController.navigate(Routes.TEAM) },
                         onOpenWorkspace = { navController.navigate(Routes.WORKSPACE) },
+                        onOpenSchedules = { navController.navigate(Routes.SCHEDULES) },
                     )
                 }
 
                 composable(Routes.WORKSPACE) {
                     WorkspaceScreen(onBack = { navController.popBackStack() })
+                }
+
+                composable(Routes.TEAM) {
+                    TeamScreen(
+                        onBack = { navController.popBackStack() },
+                        onAddRole = { navController.navigate(Routes.teamRole(null)) },
+                        onEditRole = { roleId -> navController.navigate(Routes.teamRole(roleId)) },
+                    )
+                }
+
+                composable(
+                    route = Routes.TEAM_ROLE_EDIT,
+                    arguments = listOf(
+                        navArgument("roleId") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                    ),
+                ) {
+                    TeamRoleEditScreen(
+                        onDone = { navController.popBackStack() },
+                        onBack = { navController.popBackStack() },
+                    )
                 }
 
                 composable(Routes.ACCOUNT) {

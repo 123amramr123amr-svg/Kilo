@@ -707,6 +707,14 @@ class SendMessageUseCase @Inject constructor(
             ?.let { (it as? JsonPrimitive)?.contentOrNull }
             .orEmpty()
     }.getOrDefault("")
+
+    private companion object {
+        /** How many fresh tool results are always sent in full. */
+        const val RECENT_TOOL_RESULTS = 4
+
+        /** Characters kept from an older tool result. */
+        const val OLD_TOOL_OUTPUT_CHARS = 1_200
+    }
 }
 
 /**
@@ -739,12 +747,4 @@ fun AppError.describe(): String = when (this) {
     AppError.NoWorkspace -> "no_workspace"
     AppError.SecureStorage -> "secure_storage"
     is AppError.Unknown -> "unknown: ${message ?: ""}"
-    private companion object {
-        /** How many fresh tool results are always sent in full. */
-        const val RECENT_TOOL_RESULTS = 4
-
-        /** Characters kept from an older tool result. */
-        const val OLD_TOOL_OUTPUT_CHARS = 1_200
-    }
-
 }

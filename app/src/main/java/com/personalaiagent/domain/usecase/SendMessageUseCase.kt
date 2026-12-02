@@ -350,20 +350,22 @@ class SendMessageUseCase @Inject constructor(
                 var currentRequest = request
                 // Speed, measured instead of guessed: how long the provider stayed
                 // silent before the first character, and how fast the rest arrived.
-                var firstTokenAt = 0L
+                // -1 means "no token yet": 0 is a legitimate measurement (a fast
+                // provider really can answer inside the first millisecond).
+                var firstTokenAt = -1L
                 var deltaCount = 0
                 var attemptStartedAt = System.currentTimeMillis()
                 while (true) {
                     attempt++
                     var terminated = false
                     attemptStartedAt = System.currentTimeMillis()
-                    firstTokenAt = 0L
+                    firstTokenAt = -1L
                     deltaCount = 0
                     try {
                         clients.forKind(provider.kind).stream(currentRequest).collect { chunk ->
                             when (chunk) {
                                 is ChatChunk.Delta -> if (chunk.text.isNotEmpty()) {
-                                    if (deltaCount == 0) {
+                                    if (firstTokenAt < 0) {
                                         firstTokenAt = System.currentTimeMillis() - attemptStartedAt
                                     }
                                     deltaCount++
@@ -434,7 +436,7 @@ class SendMessageUseCase @Inject constructor(
                     TaskStepStatus.SUCCEEDED,
                     detail = buildString {
                         append("${roundText.length} chars")
-                        if (firstTokenAt > 0) append(" · first token ${firstTokenAt} ms")
+                        if (firstTokenAt >= 0) append(" · first token ${firstTokenAt} ms")
                         append(" · $charsPerSecond ch/s")
                         if (roundCalls.isNotEmpty()) append(" · ${roundCalls.size} tool(s)")
                         // `stream` was requested and the answer still arrived in one

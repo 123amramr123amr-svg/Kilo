@@ -103,5 +103,5 @@ Gemini-compat و بعض الـgateways)، السطر بيقول كده صراح�
 |---|---|
 | `:app:assembleDebug` | ✅ |
 | `:app:testDebugUnitTest` | ✅ **307 — 0 فشل** (كانوا 302) |
-| workflow | `RUN_ID` success (`COMMIT`) |
-| APK | `personal-ai-agent-debug.apk` — `APK_SIZE` بايت |
+| workflow | `46818080790` success (`1f8eb1b`) |
+| APK | `personal-ai-agent-debug.apk` — 19,842,891 بايت (نُشر في 2026-12-02 05:40 UTC) |

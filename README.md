@@ -109,6 +109,12 @@ Verified in CI: build **success**, unit tests **147/147 passing** (see
   through the same chat pipeline (same model, memory and error handling), lands in your
   history, and notifies you. WorkManager, with the honest limits written down: the system
   may delay background work on a sleeping phone, and steps that need your approval wait.
+- **Faster replies, measured**: the prompt is ordered so the provider can cache it
+  (stable rules and tool catalog first, the memory of other chats — sent on the first turn
+  only — last), and old tool output is shortened instead of being re-uploaded on every round.
+  The execution log now shows **first-token latency and characters/second** per round, and says
+  `sent as one block` when a provider ignores `stream=true` — which is the real reason a
+  "streaming" chat can look like it waits for the end.
 
 ## Requirements
 
@@ -167,6 +173,7 @@ docs/PHASE13.md                          the team of agents (roles pipeline)
 docs/PHASE14.md                          code review, 6 fixes, prompt caching, chat polish
 docs/PHASE15.md                          credit + contact, transport and screen security
 docs/PHASE16.md                          share target, run notifications, prompt library, in-chat search, schedules
+docs/PHASE17.md                          cache-friendly prompt, trimmed tool output, measured speed, answer rules
 ```
 
 ## Security model (summary)
@@ -270,3 +277,11 @@ stated instead of hidden. Room moved to v3 with an additive migration.
 
 The design page from phase 6 lives at
 [`design/aura-preview.html`](design/aura-preview.html).
+
+[`docs/PHASE17.md`](docs/PHASE17.md) is about how a reply *feels*: the system prompt is now
+ordered as a cacheable prefix (rules → user prompt → AURA.md → tool catalog → memory of other
+chats, which is only attached to the first turn), older tool results are shortened instead of
+being re-sent verbatim on every round, five answer rules shape every reply (language, no
+preamble, length, honesty about uncertainty, phone-friendly formatting), and the execution log
+reports **first-token latency, characters/second and `sent as one block`**. No new switches:
+everything is on, and measured instead of guessed.

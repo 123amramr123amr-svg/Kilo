@@ -221,7 +221,13 @@ class FakeChatRepository : ChatRepository {
 
 class FakeTaskRepository : TaskRepository {
     data class Run(val id: String, val prompt: String, var status: TaskStatus?)
-    data class Step(val id: String, val taskId: String, val name: TaskStepName, var status: TaskStepStatus)
+    data class Step(
+        val id: String,
+        val taskId: String,
+        val name: TaskStepName,
+        var status: TaskStepStatus,
+        var detail: String? = null,
+    )
 
     val runs = mutableListOf<Run>()
     val steps = mutableListOf<Step>()
@@ -249,7 +255,10 @@ class FakeTaskRepository : TaskRepository {
     }
 
     override suspend fun finishStep(stepId: String, status: TaskStepStatus, detail: String?) {
-        steps.firstOrNull { it.id == stepId }?.let { it.status = status }
+        steps.firstOrNull { it.id == stepId }?.let {
+            it.status = status
+            it.detail = detail
+        }
     }
 
     override suspend fun finishTask(

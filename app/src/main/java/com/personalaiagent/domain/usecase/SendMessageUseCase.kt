@@ -216,22 +216,32 @@ class SendMessageUseCase @Inject constructor(
         val history = historyFor(convId, assistantId)
         val memory = memoryBlock(convId)
 
+        // Order matters, and it is the same order every request:
+        //   1. rules that never change  → 2. the user's own prompt →
+        //   3. AURA.md → 4. the tool catalog → 5. the memory of other chats.
+        // Only (5) changes from turn to turn, so everything before it stays a
+        // byte-identical prefix — which is what the provider caches. Putting the
+        // memory in the middle (where it used to be) invalidated the tool catalog
+        // and the whole history behind it on every single message.
+        //
+        // The memory is also only attached to the first turn of a chat: later on,
+        // the conversation itself is the better context, and re-sending a summary
+        // of *other* chats on every message costs tokens without adding anything.
+        val includeMemory = history.size <= 1
         val systemPrompt = buildString {
+            append(AnswerPolicy.RULES)
             if (model.params.systemPrompt.isNotBlank()) {
+                append("\n\n")
                 append(model.params.systemPrompt.trim())
-                append("\n\n")
-            }
-            if (memory.isNotBlank()) {
-                append(memory)
-                append("\n\n")
             }
             // AURA.md: the rules the user keeps in the workspace, every request.
             val rules = runCatching { projectMemory.promptBlock() }.getOrDefault("")
             if (rules.isNotBlank()) {
-                append(rules)
                 append("\n\n")
+                append(rules)
             }
             if (toolsEnabled) {
+                append("\n\n")
                 append(
                     AgentToolCatalog.systemPrompt(
                         workspaceName = settings.workspaceName ?: "Workspace",
@@ -239,6 +249,10 @@ class SendMessageUseCase @Inject constructor(
                             .map { skill -> skill.name + ": " + skill.description },
                     ),
                 )
+            }
+            if (includeMemory && memory.isNotBlank()) {
+                append("\n\n")
+                append(memory)
             }
         }.trim()
 
@@ -274,6 +288,10 @@ class SendMessageUseCase @Inject constructor(
                 )
             }
         }.toMutableList()
+
+        // A 40 KB file the agent read two minutes ago is still in the history and
+        // used to be re-sent verbatim on every later round.
+        pruneToolOutputs(turns)
 
         taskRepository.finishStep(
             promptStep,
@@ -327,13 +345,25 @@ class SendMessageUseCase @Inject constructor(
                 var attempt = 0
                 var trimmedContext = false
                 var currentRequest = request
+                // Speed, measured instead of guessed: how long the provider stayed
+                // silent before the first character, and how fast the rest arrived.
+                var firstTokenAt = 0L
+                var deltaCount = 0
+                var attemptStartedAt = System.currentTimeMillis()
                 while (true) {
                     attempt++
                     var terminated = false
+                    attemptStartedAt = System.currentTimeMillis()
+                    firstTokenAt = 0L
+                    deltaCount = 0
                     try {
                         clients.forKind(provider.kind).stream(currentRequest).collect { chunk ->
                             when (chunk) {
                                 is ChatChunk.Delta -> if (chunk.text.isNotEmpty()) {
+                                    if (deltaCount == 0) {
+                                        firstTokenAt = System.currentTimeMillis() - attemptStartedAt
+                                    }
+                                    deltaCount++
                                     roundText.append(chunk.text)
                                     emit(SendMessageEvent.Delta(chunk.text))
                                 }
@@ -394,10 +424,23 @@ class SendMessageUseCase @Inject constructor(
                 }
 
                 taskRepository.finishStep(sendStep, TaskStepStatus.SUCCEEDED, detail = "${provider.name} · round $round")
+                val roundElapsed = (System.currentTimeMillis() - attemptStartedAt).coerceAtLeast(1L)
+                val charsPerSecond = roundText.length * 1_000L / roundElapsed
                 taskRepository.finishStep(
                     receiveStep,
                     TaskStepStatus.SUCCEEDED,
-                    detail = "${roundText.length} chars" + if (roundCalls.isNotEmpty()) " · ${roundCalls.size} tool(s)" else "",
+                    detail = buildString {
+                        append("${roundText.length} chars")
+                        if (firstTokenAt > 0) append(" · first token ${firstTokenAt} ms")
+                        append(" · $charsPerSecond ch/s")
+                        if (roundCalls.isNotEmpty()) append(" · ${roundCalls.size} tool(s)")
+                        // `stream` was requested and the answer still arrived in one
+                        // piece: this line is the honest explanation of a reply that
+                        // looks like it waited for the end.
+                        if (streaming && deltaCount <= 1 && roundText.length > 200) {
+                            append(" · sent as one block")
+                        }
+                    },
                 )
 
                 if (roundCalls.isEmpty()) {
@@ -523,6 +566,29 @@ class SendMessageUseCase @Inject constructor(
         turns.clear()
         system?.let { turns += it }
         turns += keep
+    }
+
+    /**
+     * Shortens *older* tool output before it is sent again.
+     *
+     * The newest results stay untouched — that is usually what the model is still
+     * working on — while anything older is cut to a preview with a note saying it
+     * can be read again. This is what keeps a long file-editing session from
+     * re-uploading the same big file on every round.
+     */
+    private fun pruneToolOutputs(turns: MutableList<ChatTurn>) {
+        val toolIndexes = turns.indices.filter { turns[it].role == MessageRole.TOOL }
+        if (toolIndexes.size <= RECENT_TOOL_RESULTS) return
+        val keep = toolIndexes.takeLast(RECENT_TOOL_RESULTS).toSet()
+        for (index in toolIndexes) {
+            if (index in keep) continue
+            val turn = turns[index]
+            if (turn.content.length <= OLD_TOOL_OUTPUT_CHARS) continue
+            turns[index] = turn.copy(
+                content = turn.content.take(OLD_TOOL_OUTPUT_CHARS) +
+                    "\n…(older tool output shortened — call the tool again if you need the rest)",
+            )
+        }
     }
 
     /** Recent turns of this conversation, capped by message count and by size. */
@@ -673,4 +739,12 @@ fun AppError.describe(): String = when (this) {
     AppError.NoWorkspace -> "no_workspace"
     AppError.SecureStorage -> "secure_storage"
     is AppError.Unknown -> "unknown: ${message ?: ""}"
+    private companion object {
+        /** How many fresh tool results are always sent in full. */
+        const val RECENT_TOOL_RESULTS = 4
+
+        /** Characters kept from an older tool result. */
+        const val OLD_TOOL_OUTPUT_CHARS = 1_200
+    }
+
 }

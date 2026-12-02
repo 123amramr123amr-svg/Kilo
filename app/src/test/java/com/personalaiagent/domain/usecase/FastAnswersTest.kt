@@ -1,0 +1,185 @@
+package com.personalaiagent.domain.usecase
+
+import com.personalaiagent.data.remote.ChatChunk
+import com.personalaiagent.data.remote.ProviderClient
+import com.personalaiagent.data.remote.ProviderClientRouter
+import com.personalaiagent.domain.model.AppLanguage
+import com.personalaiagent.domain.model.AppSettings
+import com.personalaiagent.domain.model.ChatMessage
+import com.personalaiagent.domain.model.Conversation
+import com.personalaiagent.domain.model.MessageRole
+import com.personalaiagent.domain.model.MessageStatus
+import com.personalaiagent.domain.model.TaskStepName
+import com.personalaiagent.domain.usecase.agent.DocumentVault
+import com.personalaiagent.domain.usecase.agent.ProjectMemory
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * What makes a reply *feel* fast: a request the provider can cache, a context that
+ * does not carry the same big file forever, and numbers that say what happened.
+ */
+class FastAnswersTest {
+
+    private val chat = FakeChatRepository()
+    private val tasks = FakeTaskRepository()
+    private val credentials = FakeCredentialStore()
+    private val settings = FakeSettingsRepository(
+        AppSettings(
+            language = AppLanguage.ENGLISH,
+            onboardingCompleted = true,
+            workspaceUri = "content://workspace",
+            workspaceName = "Kilo",
+        ),
+    )
+
+    private fun useCase(client: ProviderClient): SendMessageUseCase {
+        val workspace = FakeWorkspaceRepository()
+        return SendMessageUseCase(
+            chatRepository = chat,
+            providerRepository = FakeProviderRepository(SampleData.provider()),
+            modelRepository = FakeModelRepository(SampleData.model()),
+            credentialStore = credentials,
+            taskRepository = tasks,
+            settingsRepository = settings,
+            clients = ProviderClientRouter(client, client),
+            toolExecutor = testExecutor(workspace = workspace, settings = settings),
+            json = Json { ignoreUnknownKeys = true },
+            time = FakeTime(),
+            ids = FakeIds(),
+            skillSource = FakeSkillSource(),
+            documentVault = DocumentVault(),
+            projectMemory = ProjectMemory(workspace),
+        )
+    }
+
+    private fun seedEarlierConversation() {
+        chat.conversations += Conversation(
+            id = "c-old",
+            title = "Cairo trip",
+            createdAt = 500,
+            updatedAt = 900,
+            providerId = "p1",
+            modelId = "p1::gpt-4o",
+        )
+        chat.messages += ChatMessage(
+            id = "m-old",
+            conversationId = "c-old",
+            role = MessageRole.USER,
+            content = "I am planning a trip to Cairo in May",
+            createdAt = 501,
+            status = MessageStatus.COMPLETE,
+        )
+    }
+
+    @Test
+    fun `the stable rules come first and the changing memory comes last`() = runTest {
+        seedEarlierConversation()
+        val client = FakeProviderClient()
+        useCase(client).invoke(null, "and the weather?", null).toList()
+
+        val system = client.requests.single().messages.first { it.role == MessageRole.SYSTEM }.content
+        val rules = system.indexOf("Answer rules")
+        val tools = system.indexOf("on-device agent")
+        val memory = system.indexOf("Earlier conversations")
+
+        assertTrue("rules should be the very start", rules == 0)
+        assertTrue("tool catalog should precede the memory", tools in 0 until memory)
+        // Everything before the memory is byte-identical between turns: that is the
+        // part the provider can cache.
+        assertTrue(memory > tools)
+    }
+
+    @Test
+    fun `memory of other chats is sent on the first turn and not on later ones`() = runTest {
+        seedEarlierConversation()
+        val client = FakeProviderClient()
+        val first = useCase(client).invoke(null, "hello", null).toList()
+            .filterIsInstance<SendMessageEvent.Started>().single()
+
+        useCase(client).invoke(first.conversationId, "second question", null).toList()
+
+        val firstSystem = client.requests[0].messages.first { it.role == MessageRole.SYSTEM }.content
+        val secondSystem = client.requests[1].messages.first { it.role == MessageRole.SYSTEM }.content
+        assertTrue(firstSystem.contains("Earlier conversations"))
+        assertFalse(secondSystem.contains("Earlier conversations"))
+        // The rules never leave, whatever the turn.
+        assertTrue(secondSystem.startsWith("Answer rules"))
+    }
+
+    @Test
+    fun `an old tool output is shortened while the newest one stays whole`() = runTest {
+        val conversation = "c-tools"
+        chat.conversations += Conversation(
+            id = conversation,
+            title = "Refactor",
+            createdAt = 100,
+            updatedAt = 200,
+            providerId = "p1",
+            modelId = "p1::gpt-4o",
+        )
+        val big = "x".repeat(9_000)
+        chat.messages += ChatMessage(
+            id = "t-old",
+            conversationId = conversation,
+            role = MessageRole.TOOL,
+            content = "OLD-START" + big,
+            createdAt = 101,
+            status = MessageStatus.COMPLETE,
+        )
+        // Five newer results push the first one out of the "recent" window.
+        repeat(5) { index ->
+            chat.messages += ChatMessage(
+                id = "t-new-$index",
+                conversationId = conversation,
+                role = MessageRole.TOOL,
+                content = "NEW-$index-" + "y".repeat(50),
+                createdAt = 102L + index,
+                status = MessageStatus.COMPLETE,
+            )
+        }
+
+        val client = FakeProviderClient()
+        useCase(client).invoke(conversation, "continue", null).toList()
+
+        val tools = client.requests.last().messages.filter { it.role == MessageRole.TOOL }
+        val old = tools.first { it.content.startsWith("OLD-START") }
+        assertTrue("the old result must be cut", old.content.length < 2_000)
+        assertTrue("and it has to say so", old.content.contains("shortened"))
+        assertTrue("the newest results stay intact", tools.last().content == "NEW-4-" + "y".repeat(50))
+    }
+
+    @Test
+    fun `the log records the first token, the speed and a provider that sent one block`() = runTest {
+        val streamed = FakeProviderClient(
+            chunks = listOf(
+                ChatChunk.Delta("one "),
+                ChatChunk.Delta("two "),
+                ChatChunk.Delta("three"),
+                ChatChunk.Completed,
+            ),
+        )
+        useCase(streamed).invoke(null, "count", null).toList()
+
+        val receive = tasks.steps.last { it.name == TaskStepName.RECEIVE_RESPONSE }
+        assertTrue(receive.detail.orEmpty().contains("first token"))
+        assertTrue(receive.detail.orEmpty().contains("ch/s"))
+        assertFalse(receive.detail.orEmpty().contains("sent as one block"))
+
+        // A provider that ignores stream=true: one delta carrying the whole answer.
+        tasks.steps.clear()
+        val block = FakeProviderClient(
+            chunks = listOf(ChatChunk.Delta("a".repeat(400)), ChatChunk.Completed),
+        )
+        useCase(block).invoke("c-tools", "again", null).toList()
+        val blockStep = tasks.steps.last { it.name == TaskStepName.RECEIVE_RESPONSE }
+        assertTrue(
+            "a non-streaming provider should be named in the log",
+            blockStep.detail.orEmpty().contains("sent as one block"),
+        )
+    }
+}

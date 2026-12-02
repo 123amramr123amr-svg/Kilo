@@ -27,7 +27,8 @@ class FastAnswersTest {
 
     private val chat = FakeChatRepository()
     private val tasks = FakeTaskRepository()
-    private val credentials = FakeCredentialStore()
+    // The run refuses to start without a key; the existing tests seed "p1" the same way.
+    private val credentials = FakeCredentialStore().apply { keys["p1"] = "sk-test" }
     private val settings = FakeSettingsRepository(
         AppSettings(
             language = AppLanguage.ENGLISH,

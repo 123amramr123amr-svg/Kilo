@@ -217,7 +217,7 @@ class SendMessageUseCase @Inject constructor(
         val memory = memoryBlock(convId)
 
         // Order matters, and it is the same order every request:
-        //   1. rules that never change  → 2. the user's own prompt →
+        //   1. the user's own prompt → 2. the standing answer rules →
         //   3. AURA.md → 4. the tool catalog → 5. the memory of other chats.
         // Only (5) changes from turn to turn, so everything before it stays a
         // byte-identical prefix — which is what the provider caches. Putting the
@@ -229,11 +229,14 @@ class SendMessageUseCase @Inject constructor(
         // of *other* chats on every message costs tokens without adding anything.
         val includeMemory = history.size <= 1
         val systemPrompt = buildString {
-            append(AnswerPolicy.RULES)
+            // The user's own prompt comes first and wins: it is their app and their
+            // persona. The rules below are defaults that fill in what a prompt
+            // usually forgets.
             if (model.params.systemPrompt.isNotBlank()) {
-                append("\n\n")
                 append(model.params.systemPrompt.trim())
+                append("\n\n")
             }
+            append(AnswerPolicy.RULES)
             // AURA.md: the rules the user keeps in the workspace, every request.
             val rules = runCatching { projectMemory.promptBlock() }.getOrDefault("")
             if (rules.isNotBlank()) {

@@ -77,20 +77,22 @@ class FastAnswersTest {
     }
 
     @Test
-    fun `the stable rules come first and the changing memory comes last`() = runTest {
+    fun `the stable part comes first and the changing memory comes last`() = runTest {
         seedEarlierConversation()
         val client = FakeProviderClient()
         useCase(client).invoke(null, "and the weather?", null).toList()
 
         val system = client.requests.single().messages.first { it.role == MessageRole.SYSTEM }.content
+        val userPrompt = system.indexOf("Be brief")
         val rules = system.indexOf("Answer rules")
         val tools = system.indexOf("on-device agent")
         val memory = system.indexOf("Earlier conversations")
 
-        assertTrue("rules should be the very start", rules == 0)
-        assertTrue("tool catalog should precede the memory", tools in 0 until memory)
-        // Everything before the memory is byte-identical between turns: that is the
-        // part the provider can cache.
+        assertTrue("the user's own prompt stays first", userPrompt == 0)
+        assertTrue("the rules follow it", rules > userPrompt)
+        assertTrue("the tool catalog follows the rules", tools > rules)
+        // Only the memory changes from turn to turn, so it must be the tail — that is
+        // the part the provider can cache.
         assertTrue(memory > tools)
     }
 
@@ -108,7 +110,8 @@ class FastAnswersTest {
         assertTrue(firstSystem.contains("Earlier conversations"))
         assertFalse(secondSystem.contains("Earlier conversations"))
         // The rules never leave, whatever the turn.
-        assertTrue(secondSystem.startsWith("Answer rules"))
+        assertTrue(secondSystem.contains("Answer rules"))
+        assertTrue(secondSystem.startsWith("Be brief"))
     }
 
     @Test
@@ -153,8 +156,17 @@ class FastAnswersTest {
         assertTrue("the newest results stay intact", tools.last().content == "NEW-4-" + "y".repeat(50))
     }
 
+    private fun receiveDetail(): String {
+        val step = tasks.steps.lastOrNull { it.name == TaskStepName.RECEIVE_RESPONSE }
+        assertTrue(
+            "no RECEIVE_RESPONSE step; the log holds ${tasks.steps.map { it.name }}",
+            step != null,
+        )
+        return step?.detail.orEmpty()
+    }
+
     @Test
-    fun `the log records the first token, the speed and a provider that sent one block`() = runTest {
+    fun `the log records the first token and the speed`() = runTest {
         val streamed = FakeProviderClient(
             chunks = listOf(
                 ChatChunk.Delta("one "),
@@ -165,21 +177,22 @@ class FastAnswersTest {
         )
         useCase(streamed).invoke(null, "count", null).toList()
 
-        val receive = tasks.steps.last { it.name == TaskStepName.RECEIVE_RESPONSE }
-        assertTrue(receive.detail.orEmpty().contains("first token"))
-        assertTrue(receive.detail.orEmpty().contains("ch/s"))
-        assertFalse(receive.detail.orEmpty().contains("sent as one block"))
+        val detail = receiveDetail()
+        assertTrue("first token missing in: $detail", detail.contains("first token"))
+        assertTrue("speed missing in: $detail", detail.contains("ch/s"))
+        assertFalse(detail.contains("sent as one block"))
+    }
 
-        // A provider that ignores stream=true: one delta carrying the whole answer.
-        tasks.steps.clear()
+    @Test
+    fun `a provider that ignores stream is named in the log`() = runTest {
+        // One delta carrying the whole answer: exactly what a gateway that ignores
+        // stream=true looks like from here.
         val block = FakeProviderClient(
             chunks = listOf(ChatChunk.Delta("a".repeat(400)), ChatChunk.Completed),
         )
-        useCase(block).invoke("c-tools", "again", null).toList()
-        val blockStep = tasks.steps.last { it.name == TaskStepName.RECEIVE_RESPONSE }
-        assertTrue(
-            "a non-streaming provider should be named in the log",
-            blockStep.detail.orEmpty().contains("sent as one block"),
-        )
+        useCase(block).invoke(null, "again", null).toList()
+
+        val detail = receiveDetail()
+        assertTrue("not named in: $detail", detail.contains("sent as one block"))
     }
 }

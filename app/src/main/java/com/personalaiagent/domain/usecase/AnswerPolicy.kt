@@ -13,7 +13,7 @@ package com.personalaiagent.domain.usecase
 object AnswerPolicy {
 
     val RULES: String = """
-        Answer rules (they apply to every answer, whatever the user's own prompt says):
+        Answer rules (defaults — where the user's own instructions above disagree, follow the user):
         - Answer in the language the user writes in.
         - Start with the answer itself. No preamble, no "great question", no restating the question.
         - Be as short as the question allows; go long only when asked, or when the steps need it.

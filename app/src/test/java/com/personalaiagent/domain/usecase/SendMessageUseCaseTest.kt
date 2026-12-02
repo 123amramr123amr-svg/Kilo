@@ -118,7 +118,10 @@ class SendMessageUseCaseTest {
         assertEquals(ProviderKind.OPENAI_COMPATIBLE, request.kind)
         assertEquals("sk-test", request.apiKey)
         assertEquals(MessageRole.SYSTEM, request.messages.first().role)
-        assertEquals("Be brief", request.messages.first().content)
+        // The configured prompt leads; the standing answer rules follow it (and are
+        // static, so the provider can cache the prefix).
+        assertTrue(request.messages.first().content.startsWith("Be brief"))
+        assertTrue(request.messages.first().content.contains("Answer rules"))
         assertEquals("hello", request.messages.last().content)
     }
 

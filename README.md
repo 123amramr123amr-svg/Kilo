@@ -174,6 +174,7 @@ docs/PHASE14.md                          code review, 6 fixes, prompt caching, c
 docs/PHASE15.md                          credit + contact, transport and screen security
 docs/PHASE16.md                          share target, run notifications, prompt library, in-chat search, schedules
 docs/PHASE17.md                          cache-friendly prompt, trimmed tool output, measured speed, answer rules
+docs/PHASE18.md                          a 40-step budget, a closing report instead of a step-limit error, honest tool errors
 ```
 
 ## Security model (summary)
@@ -285,3 +286,11 @@ being re-sent verbatim on every round, five answer rules shape every reply (lang
 preamble, length, honesty about uncertainty, phone-friendly formatting), and the execution log
 reports **first-token latency, characters/second and `sent as one block`**. No new switches:
 everything is on, and measured instead of guessed.
+
+[`docs/PHASE18.md`](docs/PHASE18.md) fixes the run that died with «وصل الوكيل إلى الحد الأقصى للخطوات»:
+the step budget is 40 instead of 6, and when it is spent the last request goes out **without tools**
+asking for a short report — so a long task always ends with «هنا وصلت وكمل كذا» instead of a red
+banner. A tool error now names the argument that is actually wrong (`empty_command`, `unsafe_path`, a
+policy refusal) instead of calling everything `Invalid path`, reading an APK/ZIP/image answers in one
+honest line, and the third identical tool call is told to change the approach. Still no new modes or
+switches.

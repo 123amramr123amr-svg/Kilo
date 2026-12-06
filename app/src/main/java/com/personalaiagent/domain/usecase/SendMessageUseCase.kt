@@ -333,6 +333,20 @@ class SendMessageUseCase @Inject constructor(
         try {
             while (true) {
                 round++
+                // The budget is spent: instead of stopping with an error, the last
+                // request goes out with the tools removed and one sentence asking
+                // for a report. The user gets "here is where I got to and what is
+                // next", never "the agent reached the maximum number of steps".
+                if (round > AppConstants.MAX_AGENT_ROUNDS && !wrappingUp) {
+                    wrappingUp = true
+                    turns += ChatTurn(
+                        role = MessageRole.USER,
+                        content = "This run has used its tool budget " +
+                            "(${AppConstants.MAX_AGENT_ROUNDS} steps). Do not call any more tools. " +
+                            "Reply with a short report: what you changed (with paths), what you " +
+                            "verified, and the exact next step the user should ask for.",
+                    )
+                }
                 val request = ChatRequest(
                     kind = provider.kind,
                     baseUrl = provider.baseUrl,
@@ -460,17 +474,6 @@ class SendMessageUseCase @Inject constructor(
                 if (roundCalls.isEmpty() || wrappingUp) {
                     if (roundText.isNotBlank()) answer.append(roundText)
                     break
-                }
-
-                if (round >= AppConstants.MAX_AGENT_ROUNDS) {
-                    wrappingUp = true
-                    turns += ChatTurn(
-                        role = MessageRole.USER,
-                        content = "This run has used its tool budget ($round steps). Do not call any more " +
-                            "tools. Reply with a short report: what you changed (with paths), what you " +
-                            "verified, and the exact next step the user should ask for.",
-                    )
-                    continue
                 }
 
                 // The assistant turn that requested the tools, then one turn per result.

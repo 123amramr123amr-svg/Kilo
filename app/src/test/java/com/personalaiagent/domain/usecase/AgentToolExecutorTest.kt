@@ -449,4 +449,24 @@ class AgentToolExecutorTest {
         // The executor is still usable afterwards.
         assertTrue(executor.execute(call(AgentToolCatalog.LIST_FILES, "{}")).ok)
     }
+
+    @Test
+    fun `an empty shell command says which argument is missing`() = runTest {
+        val result = executor.execute(call(AgentToolCatalog.SHELL, "{}"))
+        assertFalse(result.ok)
+        // It used to say "Invalid path (empty command)", which sent the model
+        // hunting for a path problem it did not have.
+        assertFalse(result.output.contains("Invalid path"))
+        assertTrue(result.output.contains("`command`"))
+    }
+
+    @Test
+    fun `reading a binary file is answered in one honest line`() = runTest {
+        workspace.files["app.apk"] = "PK\u0003\u0004binary"
+        val result = executor.execute(call(AgentToolCatalog.READ_FILE, """{"path":"app.apk"}"""))
+        assertTrue("a binary read is an answer, not a crash", result.ok)
+        assertTrue(result.output.contains("binary file"))
+        assertTrue(result.output.contains("read_file only returns text"))
+    }
+
 }

@@ -39,7 +39,16 @@ object AppConstants {
     const val ANTHROPIC_VERSION = "2023-06-01"
 
     /** Maximum model → tool → model round trips for a single user message. */
-    const val MAX_AGENT_ROUNDS = 6
+    /**
+     * Tool rounds in one run.
+     *
+     * It was 6, which is one exploration: find the files, read one, try one
+     * command, and the run was dead — reported as an error, with no report of
+     * what had been done. 40 is a real working budget for a task that touches
+     * several files; when it runs out the model is asked for a closing report
+     * instead of the run being thrown away (see SendMessageUseCase).
+     */
+    const val MAX_AGENT_ROUNDS = 40
 
     /** Largest file the agent may read in one call (chunked via offset/limit). */
     const val MAX_TOOL_READ_BYTES = 240_000

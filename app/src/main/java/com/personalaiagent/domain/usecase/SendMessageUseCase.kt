@@ -322,6 +322,13 @@ class SendMessageUseCase @Inject constructor(
         var tokensIn: Int? = null
         var tokensOut: Int? = null
         var round = 0
+        // Set when the step budget is spent: the last request goes out without
+        // tools and asks for a report instead of the run dying with an error.
+        var wrappingUp = false
+        // The same call with the same arguments, over and over, is the usual way a
+        // run burns its budget without learning anything.
+        var lastCallSignature = ""
+        var repeatedCalls = 0
 
         try {
             while (true) {
@@ -333,7 +340,7 @@ class SendMessageUseCase @Inject constructor(
                     modelId = model.remoteId,
                     messages = turns.toList(),
                     params = params,
-                    tools = tools,
+                    tools = if (wrappingUp) emptyList() else tools,
                 )
 
                 val sendStep = taskRepository.startStep(taskId, TaskStepName.SEND_REQUEST)
@@ -448,13 +455,22 @@ class SendMessageUseCase @Inject constructor(
                     },
                 )
 
-                if (roundCalls.isEmpty()) {
+                // Once the budget is spent, whatever comes back is the closing
+                // report; tool calls are no longer executed.
+                if (roundCalls.isEmpty() || wrappingUp) {
                     if (roundText.isNotBlank()) answer.append(roundText)
                     break
                 }
 
                 if (round >= AppConstants.MAX_AGENT_ROUNDS) {
-                    throw ProviderException(AppError.Unknown("agent_round_limit"))
+                    wrappingUp = true
+                    turns += ChatTurn(
+                        role = MessageRole.USER,
+                        content = "This run has used its tool budget ($round steps). Do not call any more " +
+                            "tools. Reply with a short report: what you changed (with paths), what you " +
+                            "verified, and the exact next step the user should ask for.",
+                    )
+                    continue
                 }
 
                 // The assistant turn that requested the tools, then one turn per result.
@@ -472,10 +488,26 @@ class SendMessageUseCase @Inject constructor(
                     // This is what the chat shows in the agent panel.
                     val path = detailOf(call)
                     val step = taskRepository.startStep(taskId, TaskStepName.EXECUTE_TOOL)
+                    val signature = call.name + "|" + call.arguments
+                    if (signature == lastCallSignature) {
+                        repeatedCalls++
+                    } else {
+                        lastCallSignature = signature
+                        repeatedCalls = 1
+                    }
                     val result = toolExecutor.execute(
                         call,
                         ToolContext(providerId = provider.id, modelId = model.remoteId),
                     )
+                    // Third identical call: say it out loud in the result, so the
+                    // model stops asking the same question instead of looping.
+                    val output = if (repeatedCalls >= 3) {
+                        "Note: this exact call with these exact arguments has now run $repeatedCalls " +
+                            "times and the result will not change. Change the approach or move on.\n\n" +
+                            result.output
+                    } else {
+                        result.output
+                    }
                     taskRepository.finishStep(
                         step,
                         if (result.ok) TaskStepStatus.SUCCEEDED else TaskStepStatus.FAILED,
@@ -492,7 +524,7 @@ class SendMessageUseCase @Inject constructor(
                     toolSummaries += "${call.name} ${path}".trim()
                     turns += ChatTurn(
                         role = MessageRole.TOOL,
-                        content = result.output,
+                        content = output,
                         toolCallId = call.id,
                     )
                 }

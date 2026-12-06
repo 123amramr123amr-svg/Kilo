@@ -475,8 +475,11 @@ class AgentToolExecutor @Inject constructor(
             }
         }
 
-    private suspend fun readFile(path: String, offset: Int, limit: Int): Outcome<String> =
-        when (val result = workspace.read(path)) {
+    private suspend fun readFile(path: String, offset: Int, limit: Int): Outcome<String> {
+        // Reading an APK/ZIP/image as UTF-8 returns binary noise that burns a round
+        // and teaches the model nothing. One sentence is the honest answer.
+        binaryReadNote(path)?.let { note -> return Outcome.Success(note) }
+        return when (val result = workspace.read(path)) {
             is Outcome.Failure -> result
             is Outcome.Success -> {
                 val file = result.value
@@ -497,6 +500,16 @@ class AgentToolExecutor @Inject constructor(
                 }.let { Outcome.Success(it) }
             }
         }
+    }
+
+    /** A one-line, honest answer for a file that is not text. */
+    private fun binaryReadNote(path: String): String? {
+        val extension = path.substringAfterLast('.', "").lowercase()
+        if (extension !in BINARY_READ_EXTENSIONS) return null
+        return "$path is a binary file (.$extension): read_file only returns text. " +
+            "Use list_files or glob to inspect it, or tell the user plainly that this file has to be " +
+            "opened on a computer."
+    }
 
     private suspend fun writeFile(path: String, content: String, append: Boolean): Outcome<String> {
         binaryGuard(path)?.let { return it }
@@ -522,6 +535,12 @@ class AgentToolExecutor @Inject constructor(
      * text is worse than a clear refusal: it opens as garbage. The model gets a
      * sentence telling it the right tool (or the plain truth for an APK).
      */
+    private val BINARY_READ_EXTENSIONS = setOf(
+        "apk", "aab", "jar", "aar", "dex", "so", "zip", "gz", "tar", "7z", "rar",
+        "pdf", "docx", "xlsx", "pptx", "odt", "png", "jpg", "jpeg", "webp", "gif",
+        "heic", "mp3", "mp4", "wav", "m4a", "ttf", "otf", "db", "sqlite",
+    )
+
     private fun binaryGuard(path: String): Outcome<String>? {
         val extension = path.substringAfterLast('.', "").lowercase()
         if (extension.isEmpty()) return null
@@ -915,10 +934,44 @@ class AgentToolExecutor @Inject constructor(
         if (!entry.isDirectory) append(" (${entry.size} bytes)")
     }
 
+    /**
+     * A failed tool call has to tell the model *what to change*, not just that it
+     * failed.
+     *
+     * Every `InvalidInput` used to be printed as "Invalid path (…)", so a shell
+     * call with an empty `command` came back as "Invalid path (empty command)" —
+     * a lie that sends the model looking for a path problem it does not have. In
+     * a real run that is a wasted step per retry, and with a small budget the run
+     * ends in "the agent reached the maximum number of steps".
+     */
     private fun failureText(error: com.personalaiagent.core.AppError): String = when (error) {
         com.personalaiagent.core.AppError.NoWorkspace ->
             "No workspace folder is connected. Ask the user to pick one in Settings > Workspace."
-        is com.personalaiagent.core.AppError.InvalidInput -> "Invalid path (${error.reason})."
+        is com.personalaiagent.core.AppError.InvalidInput -> when (error.reason) {
+            "empty_command" ->
+                "The `command` argument was empty. Pass the shell command to run, " +
+                    "for example {\"command\":\"ls -la\"}."
+            "empty_pattern" ->
+                "The search argument was empty. Pass a glob such as `*.kt`, or the text to search for."
+            "empty_old_string" -> "`old_string` was empty. Pass the exact text you want to replace."
+            "no_edits" -> "No edits were passed. Provide at least one {old_string, new_string} pair."
+            "empty_note" -> "The note was empty. Pass the rule text to remember."
+            "empty_question" -> "The question was empty. Pass the question to ask the user."
+            "unsafe_path" ->
+                "That path points outside the workspace. Use a relative path inside it, with no `..`."
+            "path" -> "The `path` argument was empty. Pass a relative path inside the workspace."
+            "content" -> "The `content` argument was empty. Pass the file contents."
+            "prompt" -> "The `prompt` argument was empty. Pass what the image should show."
+            "name" -> "The `name` argument was empty. Pass the app name."
+            "unknown_tool" -> "There is no such tool. Use one of the tools listed in your instructions."
+            // Policy refusals arrive as full sentences ("refusing to delete from the
+            // filesystem root"); anything else is an argument we do not recognise.
+            else -> if (error.reason.contains(' ')) {
+                "Refused: ${error.reason}."
+            } else {
+                "Invalid argument (`${error.reason}`)."
+            }
+        }
         is com.personalaiagent.core.AppError.Unknown ->
             if (error.message == "not_found") "Path not found." else (error.message ?: "Unknown error.")
         else -> "Operation failed."

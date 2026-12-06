@@ -385,9 +385,12 @@ class SendMessageUseCase @Inject constructor(
                 var firstTokenAt = -1L
                 var deltaCount = 0
                 var attemptStartedAt = System.currentTimeMillis()
+                // Declared outside the attempt loop: a stream that ends without its
+                // terminator is what the continuation below reacts to.
+                var terminated = false
                 while (true) {
                     attempt++
-                    var terminated = false
+                    terminated = false
                     attemptStartedAt = System.currentTimeMillis()
                     firstTokenAt = -1L
                     deltaCount = 0
@@ -468,7 +471,7 @@ class SendMessageUseCase @Inject constructor(
                     roundCalls.isEmpty() &&
                     streaming &&
                     roundText.isNotEmpty() &&
-                    looksUnfinished(roundText) &&
+                    looksUnfinished(roundText.toString()) &&
                     continuations < AppConstants.MAX_STREAM_CONTINUATIONS
                 ) {
                     continuations++
@@ -535,8 +538,8 @@ class SendMessageUseCase @Inject constructor(
                     },
                 )
 
-                // Once the budget is spent, whatever comes back is the closing
-                // report; tool calls are no longer executed.
+                // A reply with no tool calls is the answer; a closing report has
+                // none either. Both end the run.
                 if (roundCalls.isEmpty() || wrappingUp) {
                     if (roundText.isNotBlank()) answer.append(roundText)
                     break
@@ -702,6 +705,14 @@ class SendMessageUseCase @Inject constructor(
     }
 
     /**
+     * Punctuation that means the sentence — and so the answer — actually ended.
+     * A set of one-character strings, so the quote characters need no escapes.
+     */
+    private val SENTENCE_END = setOf(
+        ".", "!", "?", "؟", "۔", "…", ":", ";", "،", ")", "\"", "'", "»", "]", "}", "`", "|",
+    )
+
+    /**
      * True when a cut answer looks like it stopped in the middle of a sentence.
      *
      * A provider that closes the stream without its terminator is common (a proxy
@@ -713,7 +724,7 @@ class SendMessageUseCase @Inject constructor(
         val trimmed = text.trimEnd()
         if (trimmed.length < 40) return false
         val last = trimmed.last()
-        return last !in SENTENCE_END
+        return last.toString() !in SENTENCE_END
     }
 
     /**
@@ -723,11 +734,6 @@ class SendMessageUseCase @Inject constructor(
      * the end of the last sentence. Without this the answer reads
      * "the file is open, so the file is open, so…".
      */
-    /** Punctuation that means the sentence (and the answer) actually ended. */
-    private val SENTENCE_END = setOf(
-        '.', '!', '?', '؟', '۔', '…', ':', ';', '،', ')', '"', '\'', '»', ']', '}', '`', '|',
-    )
-
     private fun freshPart(existing: String, addition: String): String {
         val max = minOf(existing.length, addition.length, 2_000)
         for (k in max downTo 1) {

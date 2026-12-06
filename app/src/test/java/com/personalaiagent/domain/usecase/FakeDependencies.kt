@@ -88,6 +88,7 @@ class FakeSettingsRepository(
         update { it.copy(reviewRequests = enabled) }
     override suspend fun setShowAgentActivity(enabled: Boolean) =
         update { it.copy(showAgentActivity = enabled) }
+    override suspend fun setPlainChat(enabled: Boolean) = update { it.copy(plainChat = enabled) }
     override suspend fun setTeamMode(enabled: Boolean) = update { it.copy(teamMode = enabled) }
     override suspend fun setAutoApproveEdits(enabled: Boolean) =
         update { it.copy(autoApproveEdits = enabled) }

@@ -175,6 +175,7 @@ docs/PHASE15.md                          credit + contact, transport and screen 
 docs/PHASE16.md                          share target, run notifications, prompt library, in-chat search, schedules
 docs/PHASE17.md                          cache-friendly prompt, trimmed tool output, measured speed, answer rules
 docs/PHASE18.md                          a 40-step budget, a closing report instead of a step-limit error, honest tool errors
+docs/PHASE19.md                          no step ceiling, a resumed stream after a cut, plain chat with no tools
 ```
 
 ## Security model (summary)
@@ -294,3 +295,10 @@ banner. A tool error now names the argument that is actually wrong (`empty_comma
 policy refusal) instead of calling everything `Invalid path`, reading an APK/ZIP/image answers in one
 honest line, and the third identical tool call is told to change the approach. Still no new modes or
 switches.
+
+[`docs/PHASE19.md`](docs/PHASE19.md) removes the ceiling altogether: a run goes on for as long as it is
+making progress, with a loop guard (the same call eight times in a row) that ends in a **report**, never
+in a step error. A stream that is cut after text is on screen is **continued** from the last character
+(the repeated tail is trimmed, up to four reconnects), and the composer has a **Chat / Agent** chip that
+turns the conversation into a plain chat with zero tools — one setting in one place
+(`AppSettings.toolsAllowed`), no new screen, no database change.

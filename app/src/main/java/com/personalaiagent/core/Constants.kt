@@ -38,17 +38,31 @@ object AppConstants {
 
     const val ANTHROPIC_VERSION = "2023-06-01"
 
-    /** Maximum model → tool → model round trips for a single user message. */
     /**
-     * Tool rounds in one run.
+     * There is no ceiling on the steps of one run.
      *
-     * It was 6, which is one exploration: find the files, read one, try one
-     * command, and the run was dead — reported as an error, with no report of
-     * what had been done. 40 is a real working budget for a task that touches
-     * several files; when it runs out the model is asked for a closing report
-     * instead of the run being thrown away (see SendMessageUseCase).
+     * 6 was one exploration, 40 was a working budget — both were numbers picked
+     * before the task was known, and both ended real work with "the agent
+     * reached the maximum number of steps". A run now goes on for as long as the
+     * model keeps asking for tools and the results keep changing.
+     *
+     * What is left is a guard against a *loop*, not against a long task: the very
+     * same call with the very same arguments [REPEAT_CALL_LIMIT] times in a row
+     * means the model is stuck, and the run ends with a report instead of an error.
      */
-    const val MAX_AGENT_ROUNDS = 40
+    const val REPEAT_CALL_LIMIT = 8
+
+    /**
+     * Automatic reconnects when a stream is cut after text was already on screen.
+     *
+     * The provider dropped the connection, not the model: each reconnect asks it to
+     * carry on from the last character. Four is enough for a flaky mobile link; the
+     * answer keeps whatever arrived instead of being replaced by an error.
+     */
+    const val MAX_STREAM_CONTINUATIONS = 4
+
+    /** Messages in one run before the oldest exchanges are dropped (not a step cap). */
+    const val MAX_RUN_TURNS = 160
 
     /** Largest file the agent may read in one call (chunked via offset/limit). */
     const val MAX_TOOL_READ_BYTES = 240_000

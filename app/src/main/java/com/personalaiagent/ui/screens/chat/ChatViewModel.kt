@@ -57,6 +57,8 @@ data class ChatUiState(
     val conversationId: String? = null,
     val input: String = "",
     val isGenerating: Boolean = false,
+    /** True in plain chat: the model answers, no tools are offered. */
+    val plainChat: Boolean = false,
     val streamingMessageId: String? = null,
     val streamingText: String = "",
     val error: AppError? = null,
@@ -266,6 +268,21 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Chat or agent, for the next message.
+     *
+     * Plain chat sends no tools at all, so the model answers from what it knows and
+     * from this conversation — the shape of a normal chat app. Agent mode is the
+     * default and comes straight back with one tap.
+     */
+    fun togglePlainChat() {
+        val next = !_uiState.value.plainChat
+        // `toolsEnabled` follows from the settings flow a moment later; the chip
+        // itself switches immediately.
+        _uiState.update { it.copy(plainChat = next) }
+        viewModelScope.launch { settingsRepository.setPlainChat(next) }
+    }
+
     fun approveChange() = changes.approve()
 
     fun rejectChange() = changes.reject()
@@ -381,7 +398,8 @@ class ChatViewModel @Inject constructor(
                         ttsEnabled = settings.ttsEnabled,
                         streamingEnabled = settings.streamingEnabled,
                         workspaceName = settings.workspaceName,
-                        toolsEnabled = settings.hasWorkspace && settings.agentFileToolsEnabled,
+                        toolsEnabled = settings.toolsAllowed,
+                        plainChat = settings.plainChat,
                         reviewFirst = settings.reviewRequests,
                         showActivity = settings.showAgentActivity,
                     )

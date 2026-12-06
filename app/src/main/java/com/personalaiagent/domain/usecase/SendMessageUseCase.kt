@@ -137,7 +137,7 @@ class SendMessageUseCase @Inject constructor(
         }
 
         val settings = settingsRepository.current()
-        val toolsEnabled = settings.hasWorkspace && settings.agentFileToolsEnabled
+        val toolsEnabled = settings.toolsAllowed
 
         // ---- 1. Resolve model + provider -------------------------------------
         val model = resolveModel(preferredModelId)
@@ -333,19 +333,28 @@ class SendMessageUseCase @Inject constructor(
         try {
             while (true) {
                 round++
-                // The budget is spent: instead of stopping with an error, the last
-                // request goes out with the tools removed and one sentence asking
-                // for a report. The user gets "here is where I got to and what is
-                // next", never "the agent reached the maximum number of steps".
-                if (round > AppConstants.MAX_AGENT_ROUNDS && !wrappingUp) {
+                // No step ceiling: a long task runs as long as it is making progress.
+                // The only stop is a stuck loop — the same call, with the same
+                // arguments, over and over — and even that ends with a report
+                // instead of "the agent reached the maximum number of steps".
+                if (repeatedCalls >= AppConstants.REPEAT_CALL_LIMIT && !wrappingUp) {
                     wrappingUp = true
                     turns += ChatTurn(
                         role = MessageRole.USER,
-                        content = "This run has used its tool budget " +
-                            "(${AppConstants.MAX_AGENT_ROUNDS} steps). Do not call any more tools. " +
-                            "Reply with a short report: what you changed (with paths), what you " +
-                            "verified, and the exact next step the user should ask for.",
+                        content = "The same tool call has now returned the same result " +
+                            "$repeatedCalls times in a row, so it is a loop and not progress. " +
+                            "Do not call any more tools. Reply with a short report: what you " +
+                            "changed (with paths), what you verified, and the exact next step " +
+                            "the user should ask for.",
                     )
+                }
+                // A run can be as long as it needs to be, so the context is kept
+                // inside a working size instead of growing until the provider
+                // refuses it. Old tool results are shortened first; only past
+                // MAX_RUN_TURNS are whole exchanges dropped, pairs kept intact.
+                pruneToolOutputs(turns)
+                if (turns.size > AppConstants.MAX_RUN_TURNS) {
+                    trimContext(turns)
                 }
                 val request = ChatRequest(
                     kind = provider.kind,
@@ -449,6 +458,60 @@ class SendMessageUseCase @Inject constructor(
                     }
                 }
 
+                // The connection closed after the model had already spoken: the text
+                // on screen stops mid-sentence, which looks like the agent gave up.
+                // Ask it to carry on from the last character and append only what is
+                // new (a model asked to continue usually repeats the tail first).
+                var continuations = 0
+                while (
+                    !terminated &&
+                    roundCalls.isEmpty() &&
+                    streaming &&
+                    roundText.isNotEmpty() &&
+                    looksUnfinished(roundText) &&
+                    continuations < AppConstants.MAX_STREAM_CONTINUATIONS
+                ) {
+                    continuations++
+                    val before = roundText.length
+                    var continued = false
+                    try {
+                        clients.forKind(provider.kind).stream(
+                            currentRequest.copy(
+                                messages = turns.toList() + listOf(
+                                    ChatTurn(MessageRole.ASSISTANT, roundText.toString()),
+                                    ChatTurn(MessageRole.USER, CONTINUE_AFTER_CUT),
+                                ),
+                            ),
+                        ).collect { chunk ->
+                            when (chunk) {
+                                is ChatChunk.Delta -> if (chunk.text.isNotEmpty()) {
+                                    val fresh = freshPart(roundText.toString(), chunk.text)
+                                    if (fresh.isNotEmpty()) {
+                                        deltaCount++
+                                        roundText.append(fresh)
+                                        emit(SendMessageEvent.Delta(fresh))
+                                    }
+                                }
+
+                                is ChatChunk.Usage -> {
+                                    tokensIn = chunk.tokenIn ?: tokensIn
+                                    tokensOut = chunk.tokenOut ?: tokensOut
+                                }
+
+                                ChatChunk.Completed -> continued = true
+                                else -> Unit
+                            }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        // A reconnect that fails too: keep what the user already read.
+                        break
+                    }
+                    terminated = continued
+                    if (roundText.length == before) break
+                }
+
                 taskRepository.finishStep(sendStep, TaskStepStatus.SUCCEEDED, detail = "${provider.name} · round $round")
                 val roundElapsed = (System.currentTimeMillis() - attemptStartedAt).coerceAtLeast(1L)
                 val charsPerSecond = roundText.length * 1_000L / roundElapsed
@@ -465,6 +528,9 @@ class SendMessageUseCase @Inject constructor(
                         // looks like it waited for the end.
                         if (streaming && deltaCount <= 1 && roundText.length > 200) {
                             append(" · sent as one block")
+                        }
+                        if (continuations > 0) {
+                            append(" · continued after $continuations cut(s)")
                         }
                     },
                 )
@@ -602,10 +668,74 @@ class SendMessageUseCase @Inject constructor(
             }
             return
         }
-        val keep = body.takeLast(maxOf(2, body.size / 2))
+        // An assistant turn that asks for tools and the results that answer it are
+        // one unit. Cutting between them leaves a tool result with no parent, and
+        // the provider answers that with a 400 instead of a reply — so the units
+        // are kept whole, from the newest backwards.
+        val units = mutableListOf<MutableList<ChatTurn>>()
+        var index = 0
+        while (index < body.size) {
+            val turn = body[index]
+            if (turn.role == MessageRole.ASSISTANT && turn.toolCalls.isNotEmpty()) {
+                val unit = mutableListOf(turn)
+                index++
+                while (index < body.size && body[index].role == MessageRole.TOOL) {
+                    unit += body[index]
+                    index++
+                }
+                units += unit
+            } else {
+                units += mutableListOf(turn)
+                index++
+            }
+        }
+        val keep = mutableListOf<MutableList<ChatTurn>>()
+        var kept = 0
+        for (unit in units.asReversed()) {
+            keep.add(0, unit)
+            kept += unit.size
+            if (kept >= maxOf(2, body.size / 2)) break
+        }
         turns.clear()
         system?.let { turns += it }
-        turns += keep
+        keep.forEach { turns += it }
+    }
+
+    /**
+     * True when a cut answer looks like it stopped in the middle of a sentence.
+     *
+     * A provider that closes the stream without its terminator is common (a proxy
+     * timeout, a dropped mobile connection) and the text is often a complete
+     * answer anyway. Continuing *that* would talk over the model, so only an answer
+     * that ends mid-word or mid-sentence is continued.
+     */
+    private fun looksUnfinished(text: String): Boolean {
+        val trimmed = text.trimEnd()
+        if (trimmed.length < 40) return false
+        val last = trimmed.last()
+        return last !in SENTENCE_END
+    }
+
+    /**
+     * The part of [addition] that is not already at the end of [existing].
+     *
+     * Asked to "continue exactly where you stopped", models almost always re-send
+     * the end of the last sentence. Without this the answer reads
+     * "the file is open, so the file is open, so…".
+     */
+    /** Punctuation that means the sentence (and the answer) actually ended. */
+    private val SENTENCE_END = setOf(
+        '.', '!', '?', '؟', '۔', '…', ':', ';', '،', ')', '"', '\'', '»', ']', '}', '`', '|',
+    )
+
+    private fun freshPart(existing: String, addition: String): String {
+        val max = minOf(existing.length, addition.length, 2_000)
+        for (k in max downTo 1) {
+            if (existing.regionMatches(existing.length - k, addition, 0, k)) {
+                return addition.substring(k)
+            }
+        }
+        return addition
     }
 
     /**
@@ -754,6 +884,15 @@ class SendMessageUseCase @Inject constructor(
 
         /** Characters kept from an older tool result. */
         const val OLD_TOOL_OUTPUT_CHARS = 1_200
+
+        /**
+         * Sent only when a stream was cut with text already on screen. It asks for
+         * the rest of the same answer, and for nothing else.
+         */
+        const val CONTINUE_AFTER_CUT =
+            "Your previous message was cut off by the connection. Continue the exact same " +
+                "answer from the last character, without repeating what you already wrote, " +
+                "without an introduction, and without starting over."
     }
 }
 

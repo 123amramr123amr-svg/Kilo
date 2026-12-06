@@ -134,7 +134,7 @@ class RunTeamUseCase @Inject constructor(
             return@flow
         }
 
-        val toolsEnabled = settings.hasWorkspace && settings.agentFileToolsEnabled
+        val toolsEnabled = settings.toolsAllowed
         val tools = if (toolsEnabled) AgentToolCatalog.tools else emptyList()
         val workspaceName = settings.workspaceName ?: "Workspace"
         val skills = runCatching { skillSource.all() }.getOrDefault(emptyList())

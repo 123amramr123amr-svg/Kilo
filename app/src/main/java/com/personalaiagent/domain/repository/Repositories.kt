@@ -201,6 +201,9 @@ interface SettingsRepository {
     suspend fun setReviewRequests(enabled: Boolean)
     suspend fun setShowAgentActivity(enabled: Boolean)
 
+    /** Switches the chat between agent mode and plain chat (no tools). */
+    suspend fun setPlainChat(enabled: Boolean)
+
     /** Switches the chat between one model and the team of roles. */
     suspend fun setTeamMode(enabled: Boolean)
 

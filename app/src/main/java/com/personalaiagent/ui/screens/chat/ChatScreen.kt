@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
@@ -73,6 +74,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Undo
@@ -653,6 +655,7 @@ fun ChatScreen(
             },
             onRemoveAttachment = viewModel::removeAttachment,
             onToggleReview = viewModel::toggleReviewFirst,
+            onToggleChatMode = viewModel::togglePlainChat,
             onToggleTeam = viewModel::toggleTeam,
             onOpenPrompts = { showPromptLibrary = true },
             onSavePrompt = viewModel::saveComposerAsPrompt,
@@ -1894,6 +1897,7 @@ private fun Composer(
     onAttach: () -> Unit,
     onRemoveAttachment: (Int) -> Unit,
     onToggleReview: () -> Unit,
+    onToggleChatMode: () -> Unit,
     onToggleTeam: () -> Unit,
     onOpenPrompts: () -> Unit,
     onSavePrompt: () -> Unit,
@@ -2054,6 +2058,50 @@ private fun Composer(
                             }
                             Spacer(Modifier.width(4.dp))
                         }
+                        // Chat or agent: the same model, with or without tools.
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(onClick = onToggleChatMode)
+                                .background(
+                                    if (state.plainChat) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = if (state.plainChat) {
+                                    Icons.Rounded.ChatBubbleOutline
+                                } else {
+                                    Icons.Rounded.SupportAgent
+                                },
+                                contentDescription = stringResource(
+                                    if (state.plainChat) {
+                                        R.string.chat_mode_plain_hint
+                                    } else {
+                                        R.string.chat_mode_agent_hint
+                                    },
+                                ),
+                                tint = if (state.plainChat) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(
+                                    if (state.plainChat) R.string.chat_mode_plain
+                                    else R.string.chat_mode_agent,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (state.plainChat) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)

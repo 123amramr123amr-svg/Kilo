@@ -434,6 +434,10 @@
     <string name="chat_attach">إرفاق صورة أو PDF</string>
     <string name="action_remove">إزالة</string>
     <string name="chat_review_toggle">راجع طلبي</string>
+    <string name="chat_mode_agent">وكيل</string>
+    <string name="chat_mode_plain">شات</string>
+    <string name="chat_mode_agent_hint">وضع الوكيل: الموديل يقدر يقرأ الملفات ويعدّلها. اضغط لوضع الشات العادي.</string>
+    <string name="chat_mode_plain_hint">شات عادي: إجابات بس، بدون أدوات ملفات. اضغط لوضع الوكيل.</string>
     <string name="chat_running_background">الوكيل يعمل — يكمل في الخلفية</string>
     <string name="chat_plan_title">قائمة المهام</string>
     <string name="chat_plan_running">جارٍ</string>

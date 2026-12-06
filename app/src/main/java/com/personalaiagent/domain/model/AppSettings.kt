@@ -34,6 +34,20 @@ data class AppSettings(
     val teamMode: Boolean = false,
     /** Conversations the user pinned to the top of the history list. */
     val pinnedConversations: Set<String> = emptySet(),
+    /**
+     * Plain chat: the model answers from what it knows and from this conversation,
+     * with no tools at all. The opposite of agent mode, switched from the composer.
+     */
+    val plainChat: Boolean = false,
 ) {
     val hasWorkspace: Boolean get() = !workspaceUri.isNullOrBlank()
+
+    /**
+     * Whether the tools are offered at all.
+     *
+     * One place for the rule, so a new screen cannot forget one of the three
+     * conditions: a workspace has to be connected, the master switch has to be on,
+     * and the chat has to be in agent mode.
+     */
+    val toolsAllowed: Boolean get() = hasWorkspace && agentFileToolsEnabled && !plainChat
 }

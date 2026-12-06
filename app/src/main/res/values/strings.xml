@@ -434,6 +434,10 @@
     <string name="chat_attach">Attach image or PDF</string>
     <string name="action_remove">Remove</string>
     <string name="chat_review_toggle">Review my request</string>
+    <string name="chat_mode_agent">Agent</string>
+    <string name="chat_mode_plain">Chat</string>
+    <string name="chat_mode_agent_hint">Agent mode: the model can read and change files. Tap for plain chat.</string>
+    <string name="chat_mode_plain_hint">Plain chat: answers only, no file tools. Tap for agent mode.</string>
     <string name="chat_running_background">Agent is working — keeps running in the background</string>
     <string name="chat_plan_title">Task list</string>
     <string name="chat_plan_running">running</string>

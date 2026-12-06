@@ -180,16 +180,16 @@ class AgentUnlimitedRunTest {
 
     @Test
     fun `a stream cut mid-sentence is continued, not left truncated`() = runTest {
-        val partial = "The file is open so you can edit "
+        val partial = "The file is open in the editor so you can change "
         // A model asked to continue usually repeats the tail it already wrote.
-        val rest = "you can edit it now, and the tests pass."
+        val rest = "you can change it now, and the tests pass."
         val client = CuttingClient(partial, rest)
         val events = useCase(client).invoke(null, "explain the file", null).toList()
 
         val completed = events.filterIsInstance<SendMessageEvent.Completed>().single()
         assertEquals(
             "the answer carries on once, with the repeated tail trimmed",
-            "The file is open so you can edit it now, and the tests pass.",
+            "The file is open in the editor so you can change it now, and the tests pass.",
             completed.fullText,
         )
         assertEquals("one reconnect is enough", 2, client.requests.size)
@@ -200,6 +200,18 @@ class AgentUnlimitedRunTest {
             messages.last().role == MessageRole.USER &&
                 messages.last().content.contains("Continue the exact same"),
         )
+    }
+
+    @Test
+    fun `a finished answer is not continued even without a terminator`() = runTest {
+        // Some providers close the stream without [DONE] on a *complete* answer.
+        // Continuing that would make the model talk over itself.
+        val client = CuttingClient("This answer is complete and it ends properly.", "and more")
+        val events = useCase(client).invoke(null, "say something", null).toList()
+
+        val completed = events.filterIsInstance<SendMessageEvent.Completed>().single()
+        assertEquals("This answer is complete and it ends properly.", completed.fullText)
+        assertEquals("no reconnect is asked for after a finished sentence", 1, client.requests.size)
     }
 
     @Test

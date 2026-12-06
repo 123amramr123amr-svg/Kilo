@@ -106,8 +106,8 @@ const val MAX_AGENT_ROUNDS = 40
 |---|---|
 | البناء | `:app:assembleDebug` ✅ |
 | الاختبارات | **312 ناجح، 0 فاشل** (كان 307 قبل المرحلة) |
-| CI | [`47682240169`](https://github.com/123amramr123amr-svg/Kilo/actions/runs/47682240169) — success عند `0c34848` |
-| APK | `personal-ai-agent-debug.apk` — **19,859,275 بايت**، اتحُدّث 2026-12-06 18:06 UTC |
+| CI | [`47682240169`](https://github.com/123amramr123amr-svg/Kilo/actions/runs/47682240169) success عند `0c34848`، ثم [`47683186454`](https://github.com/123amramr123amr-svg/Kilo/actions/runs/47683186454) success عند `bc81643` |
+| APK | `personal-ai-agent-debug.apk` — **19,859,275 بايت**، اتحُدّث 2026-12-06 18:11 UTC |
 
 رابط التحميل: <https://github.com/123amramr123amr-svg/Kilo/releases/download/phase1-debug/personal-ai-agent-debug.apk>
 

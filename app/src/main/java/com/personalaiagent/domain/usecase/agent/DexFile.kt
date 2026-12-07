@@ -57,8 +57,8 @@ object DexFile {
         for (index in 0 until minOf(count, limit)) {
             val base = offset + index * 32
             if (base + 32 > bytes.size) break
-            val class = readClass(bytes, base) ?: continue
-            out += class
+            val parsed = readClass(bytes, base) ?: continue
+            out += parsed
         }
         return out
     }

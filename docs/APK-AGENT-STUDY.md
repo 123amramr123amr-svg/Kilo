@@ -56,6 +56,8 @@
 2. `WorkspaceRepository.readBytes` — الملفات الثنائية بقت قابلة للقراءة (كان النص بس).
 3. ثلاث أدوات جديدة: `apk_info`, `apk_files`, `apk_search` + سطر في الـ system prompt.
 4. Fixture حقيقي (`mini.apk`) + مولّد ليه (`tools/make-apk-fixture.py`) + 10 اختبارات.
+5. **المرحلة 21:** `ArscParser` (جدول الموارد) و`DexFile` (ملخص كلاس: الحقول والدوال) + أداتين
+   `apk_class` و`apk_resources` — يعني اللي كان بيعمله `class_summary` و`BinaryXml` عندك، بس قراءة.
 
 ## اللي **ما** اتعملش، وليه
 

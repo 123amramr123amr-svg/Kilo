@@ -12,6 +12,8 @@ data class ApkManifest(
     val minSdk: Int?,
     val targetSdk: Int?,
     val label: String?,
+    val theme: String?,
+    val icon: String?,
     val permissions: List<String>,
     val activities: List<String>,
     val services: List<String>,
@@ -30,6 +32,8 @@ data class ApkSnapshot(
     val abis: List<String>,
     val dexCount: Int,
     val signed: Boolean,
+    /** The `resources.arsc` table, when the APK has one. */
+    val resources: ResourceTable? = null,
 )
 
 /**
@@ -57,6 +61,7 @@ object ApkInspector {
             val classes = linkedSetOf<String>()
             val abis = sortedSetOf<String>()
             var manifestBytes: ByteArray? = null
+            var resourcesBytes: ByteArray? = null
             var dexCount = 0
             var signed = false
 
@@ -72,9 +77,12 @@ object ApkInspector {
                     }
                     entries += ApkEntry(name, if (body.isNotEmpty()) body.size.toLong() else entry.size.coerceAtLeast(0))
                     if (name == "AndroidManifest.xml") manifestBytes = body
+                    if (name == "resources.arsc") resourcesBytes = body
                     if (name.endsWith(".dex") && isTopLevel(name)) {
                         dexCount++
-                        classes += classDescriptors(body)
+                        val real = DexFile.classes(body)
+                        if (real.isNotEmpty()) classes += real.map { it.descriptor }
+                        else classes += classDescriptors(body)
                     }
                     if (name.startsWith("lib/")) {
                         name.split('/').getOrNull(1)?.let { if (it.isNotBlank()) abis += it }
@@ -88,6 +96,7 @@ object ApkInspector {
                 }
             }
             val manifest = manifestBytes?.let { parseManifest(it) }
+            val resources = resourcesBytes?.let { ArscParser.parse(it) }
             Outcome.Success(
                 ApkSnapshot(
                     totalBytes = bytes.size.toLong(),
@@ -97,6 +106,7 @@ object ApkInspector {
                     abis = abis.toList(),
                     dexCount = dexCount,
                     signed = signed || entries.any { it.name == "META-INF/CERT.RSA" },
+                    resources = resources,
                 ),
             )
         }.getOrElse { Outcome.Failure(AppError.Unknown("apk_unreadable")) }
@@ -139,6 +149,39 @@ object ApkInspector {
         }.getOrElse { Outcome.Failure(AppError.Unknown("apk_unreadable")) }
     }
 
+    /** Every class a dex records in its class table, across all dex files. */
+    fun classesOf(apk: ByteArray, limit: Int = 4_000): Outcome<List<DexClass>> = runCatching {
+        val found = ArrayList<DexClass>()
+        ZipInputStream(apk.inputStream().buffered()).use { zip ->
+            while (found.size < limit) {
+                val entry = zip.nextEntry ?: break
+                if (entry.name.endsWith(".dex") && !entry.name.contains('/')) {
+                    val body = readUpTo(zip, MAX_DEX_BYTES)
+                    found += DexFile.classes(body, limit - found.size)
+                }
+                zip.closeEntry()
+            }
+        }
+        Outcome.Success(found.toList())
+    }.getOrElse { Outcome.Failure(AppError.Unknown("apk_unreadable")) }
+
+    /** One class by dotted name, descriptor or fragment; null when absent. */
+    fun findClass(apk: ByteArray, query: String): Outcome<DexClass> = runCatching {
+        var hit: DexClass? = null
+        ZipInputStream(apk.inputStream().buffered()).use { zip ->
+            while (hit == null) {
+                val entry = zip.nextEntry ?: break
+                if (entry.name.endsWith(".dex") && !entry.name.contains('/')) {
+                    val body = readUpTo(zip, MAX_DEX_BYTES)
+                    hit = DexFile.find(body, query)
+                }
+                zip.closeEntry()
+            }
+        }
+        hit?.let { Outcome.Success(it) }
+            ?: Outcome.Failure(AppError.InvalidInput("class_not_found"))
+    }.getOrElse { Outcome.Failure(AppError.Unknown("apk_unreadable")) }
+
     // ------------------------------------------------------------------ manifest
 
     fun parseManifest(axml: ByteArray): ApkManifest? {
@@ -149,6 +192,8 @@ object ApkInspector {
         var minSdk: Int? = null
         var targetSdk: Int? = null
         var label: String? = null
+        var theme: String? = null
+        var icon: String? = null
         val permissions = mutableListOf<String>()
         val activities = mutableListOf<String>()
         val services = mutableListOf<String>()
@@ -169,7 +214,11 @@ object ApkInspector {
                 }
 
                 "uses-permission" -> element.string("name")?.let { permissions += it }
-                "application" -> label = element.string("label")
+                "application" -> {
+                    label = element.string("label")
+                    theme = element.string("theme")
+                    icon = element.string("icon")
+                }
                 "activity" -> element.string("name")?.let { activities += it }
                 "service" -> element.string("name")?.let { services += it }
                 "receiver" -> element.string("name")?.let { receivers += it }
@@ -184,6 +233,8 @@ object ApkInspector {
             minSdk = minSdk,
             targetSdk = targetSdk,
             label = label,
+            theme = theme,
+            icon = icon,
             permissions = permissions,
             activities = activities,
             services = services,
@@ -348,7 +399,10 @@ object AxmlParser {
                 rawValue in 0 until strings.size -> strings[rawValue]
                 valueType == 0x03 -> strings.getOrNull(data)
                 valueType == 0x12 -> if (data != 0) "true" else "false"
-                valueType == 0x11 -> "0x" + (data.toLong() and 0xffffffffL).toString(16)
+                // 0x01 = a reference like @string/app_name, kept as an id so the
+                // resource table can resolve it; 0x11 = a plain hex int.
+                valueType == 0x01 || valueType == 0x11 ->
+                    "0x" + (data.toLong() and 0xffffffffL).toString(16).padStart(8, '0')
                 valueType == 0x10 -> (data.toLong() and 0xffffffffL).toString()
                 else -> null
             } ?: continue

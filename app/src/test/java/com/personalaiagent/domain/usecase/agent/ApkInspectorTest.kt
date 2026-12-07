@@ -36,11 +36,68 @@ class ApkInspectorTest {
         assertEquals(7L, manifest.versionCode)
         assertEquals(24, manifest.minSdk)
         assertEquals(34, manifest.targetSdk)
-        assertEquals("Mini App", manifest.label)
+        assertEquals("0x7f010000", manifest.label)
         assertEquals(listOf("com.example.mini.MainActivity"), manifest.activities)
         assertEquals(listOf("com.example.mini.SyncService"), manifest.services)
         assertEquals(listOf("com.example.mini.BootReceiver"), manifest.receivers)
         assertEquals(listOf("com.example.mini.NotesProvider"), manifest.providers)
+    }
+
+    @Test
+    fun `the label and theme resolve through the resource table`() {
+        val apk = snapshot()
+        val resources = apk.resources
+        assertNotNull("resources.arsc must be read", resources)
+        val label = resources!!.resolve(apk.manifest?.label)
+        assertNotNull("the label reference must resolve", label)
+        assertEquals("string/app_name", label!!.label)
+        assertEquals("Mini App", label.value)
+
+        val theme = resources.resolve(apk.manifest?.theme)
+        assertEquals("style/AppTheme", theme?.label)
+        assertEquals("Theme.Mini", theme?.value)
+        assertEquals(3, resources.size)
+    }
+
+    @Test
+    fun `a class summary comes out of the dex class table`() {
+        val apk = fixture()
+        val found = ApkInspector.findClass(apk, "com.example.mini.MainActivity")
+        assertTrue("the class must be found: $found", found is Outcome.Success)
+        val type = (found as Outcome.Success).value
+        assertEquals("com.example.mini.MainActivity", type.name)
+        assertEquals("android.app.Activity", type.superName)
+        assertEquals(listOf("int counter"), type.fields.map { "${it.type} ${it.name}" })
+        assertEquals(
+            listOf("public void onCreate(Bundle)", "public void refresh()"),
+            type.methods.map { it.signature },
+        )
+    }
+
+    @Test
+    fun `every class in the apk is listed with its methods`() {
+        val classes = when (val result = ApkInspector.classesOf(fixture())) {
+            is Outcome.Success -> result.value
+            is Outcome.Failure -> error("classes must be read: ${result.error}")
+        }
+        assertEquals(
+            listOf(
+                "com.example.mini.MainActivity",
+                "com.example.mini.data.ApiClient",
+                "com.example.mini.data.model.Note",
+            ),
+            classes.map { it.name },
+        )
+        val note = classes.first { it.name.endsWith("Note") }
+        assertEquals(listOf("long id", "String title"), note.fields.map { "${it.type} ${it.name}" })
+        assertEquals(emptyList<String>(), note.methods.map { it.signature })
+    }
+
+    @Test
+    fun `a class that is not there is reported, not invented`() {
+        val result = ApkInspector.findClass(fixture(), "does.not.Exist")
+        assertTrue(result is Outcome.Failure)
+        assertEquals(AppError.InvalidInput("class_not_found"), (result as Outcome.Failure).error)
     }
 
     @Test

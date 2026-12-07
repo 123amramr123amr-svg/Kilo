@@ -62,6 +62,8 @@ object AgentToolCatalog {
     const val APK_INFO = "apk_info"
     const val APK_FILES = "apk_files"
     const val APK_SEARCH = "apk_search"
+    const val APK_CLASS = "apk_class"
+    const val APK_RESOURCES = "apk_resources"
 
     val tools: List<AgentTool> = listOf(
         AgentTool(
@@ -323,6 +325,30 @@ object AgentToolCatalog {
             """.trimIndent(),
         ),
         AgentTool(
+            name = APK_CLASS,
+            description = "Summarise one class inside an APK: its superclass, fields and method " +
+                "signatures (read from the dex class table). Give a dotted name, a descriptor or a " +
+                "fragment; the first match is returned.",
+            parametersJson = """
+                {"type":"object","properties":{
+                  "path":{"type":"string","description":"Relative path of the .apk file"},
+                  "class":{"type":"string","description":"Class name, e.g. com.example.MainActivity"}
+                },"required":["path","class"]}
+            """.trimIndent(),
+        ),
+        AgentTool(
+            name = APK_RESOURCES,
+            description = "List resources from an APK's resources.arsc (id, type/name, value) or " +
+                "look some up: what @string/app_name or the theme actually resolves to.",
+            parametersJson = """
+                {"type":"object","properties":{
+                  "path":{"type":"string","description":"Relative path of the .apk file"},
+                  "query":{"type":"string","description":"Optional name/type/value filter"},
+                  "limit":{"type":"integer","description":"Maximum entries (default 60)"}
+                },"required":["path"]}
+            """.trimIndent(),
+        ),
+        AgentTool(
             name = REMEMBER,
             description = "Save a durable rule or preference into AURA.md in the workspace, so " +
                 "every future conversation follows it. Use it when the user states a lasting " +
@@ -374,6 +400,8 @@ object AgentToolCatalog {
           version, permissions, components, entries, class names, strings. They are read-only:
           you cannot decompile to smali, rebuild, sign or install an APK. Say that plainly
           instead of promising a modification you cannot make.
+        - apk_class summarises one class (superclass, fields, method signatures); apk_resources
+          reads resources.arsc, so @string/app_name or a theme is shown as its real value.
         - Answer in the language the user writes in.
         - When the task is done, summarise briefly what changed and list the paths.
 
@@ -470,6 +498,16 @@ class AgentToolExecutor @Inject constructor(
                     path = safe,
                     prefix = argumentString(args, "prefix"),
                     limit = argumentInt(args, "limit", 80).coerceIn(1, 500),
+                )
+            }
+            AgentToolCatalog.APK_CLASS -> withPath(argumentString(args, "path")) { safe ->
+                apkClass(path = safe, className = argumentString(args, "class"))
+            }
+            AgentToolCatalog.APK_RESOURCES -> withPath(argumentString(args, "path")) { safe ->
+                apkResources(
+                    path = safe,
+                    query = argumentString(args, "query"),
+                    limit = argumentInt(args, "limit", 60).coerceIn(1, 400),
                 )
             }
             AgentToolCatalog.APK_SEARCH -> withPath(argumentString(args, "path")) { safe ->
@@ -1054,7 +1092,82 @@ class AgentToolExecutor @Inject constructor(
         }
     }
 
+    private suspend fun apkClass(path: String, className: String): Outcome<String> {
+        if (className.isBlank()) return Outcome.Failure(AppError.InvalidInput("class"))
+        val bytes = when (val read = workspace.readBytes(path, AppConstants.MAX_APK_BYTES)) {
+            is Outcome.Failure -> return Outcome.Failure(read.error)
+            is Outcome.Success -> read.value
+        }
+        return when (val found = ApkInspector.findClass(bytes, className)) {
+            is Outcome.Failure -> found
+            is Outcome.Success -> {
+                val type = found.value
+                Outcome.Success(
+                    buildString {
+                        append(type.name)
+                        type.superName?.let { append(" extends ").append(it) }
+                        if (type.isInterface) append(" (interface)")
+                        append('\n')
+                        if (type.fields.isEmpty()) {
+                            append("fields: none\n")
+                        } else {
+                            append("fields (").append(type.fields.size).append("): ")
+                            append(type.fields.joinToString(", ") { field -> "${field.type} ${field.name}" })
+                            append('\n')
+                        }
+                        if (type.methods.isEmpty()) {
+                            append("methods: none")
+                        } else {
+                            append("methods (").append(type.methods.size).append("):\n")
+                            type.methods.forEach { method -> append("  ").append(method.signature).append('\n') }
+                        }
+                    }.trimEnd(),
+                )
+            }
+        }
+    }
+
+    private suspend fun apkResources(path: String, query: String, limit: Int): Outcome<String> {
+        val bytes = when (val read = workspace.readBytes(path, AppConstants.MAX_APK_BYTES)) {
+            is Outcome.Failure -> return Outcome.Failure(read.error)
+            is Outcome.Success -> read.value
+        }
+        return when (val table = ApkResources.table(bytes)) {
+            is Outcome.Failure -> table
+            is Outcome.Success -> {
+                val matches = table.value.search(query, limit)
+                if (matches.isEmpty()) {
+                    Outcome.Success(
+                        if (query.isBlank()) "This APK has no resources.arsc entries."
+                        else "No resource matches \"$query\" (the APK has ${table.value.size}).",
+                    )
+                } else {
+                    Outcome.Success(
+                        buildString {
+                            append(matches.size).append(" of ").append(table.value.size)
+                            append(" resources")
+                            if (query.isNotBlank()) append(" matching \"").append(query).append('"')
+                            append(":\n")
+                            matches.forEach { resource ->
+                                append(resource.id).append(' ').append(resource.label)
+                                resource.value?.let { append(" = ").append(it) }
+                                append('\n')
+                            }
+                        }.trimEnd(),
+                    )
+                }
+            }
+        }
+    }
+
     /** The APK facts as text the model can reason about, not a data dump. */
+    private fun ApkSnapshot.resolved(reference: String?): String? {
+        if (reference.isNullOrBlank()) return null
+        val entry = resources?.resolve(reference) ?: return reference
+        val value = entry.value ?: return entry.label
+        return "$value (${entry.label})"
+    }
+
     private fun renderApk(apk: ApkSnapshot): String = buildString {
         append("APK: ").append(humanSize(apk.totalBytes))
         append(" · ").append(apk.entries.size).append(" entries")
@@ -1069,7 +1182,9 @@ class AgentToolExecutor @Inject constructor(
                 .append(manifest.versionCode ?: "?").append(")\n")
             append("sdk: ").append(manifest.minSdk ?: "?").append(" → ")
                 .append(manifest.targetSdk ?: "?").append('\n')
-            if (!manifest.label.isNullOrBlank()) append("label: ").append(manifest.label).append('\n')
+            with(apk) { resolved(manifest.label) }?.let { append("label: ").append(it).append('\n') }
+            with(apk) { resolved(manifest.theme) }?.let { append("theme: ").append(it).append('\n') }
+            with(apk) { resolved(manifest.icon) }?.let { append("icon: ").append(it).append('\n') }
             append("permissions (").append(manifest.permissions.size).append("): ")
             append(manifest.permissions.take(20).joinToString(", ").ifBlank { "none" })
             if (manifest.permissions.size > 20) append(", …")
@@ -1079,6 +1194,7 @@ class AgentToolExecutor @Inject constructor(
             appendList("receivers", manifest.receivers)
             appendList("providers", manifest.providers)
         }
+        apk.resources?.let { append("resources: ").append(it.size).append('\n') }
         if (apk.abis.isNotEmpty()) append("native ABIs: ").append(apk.abis.joinToString(", ")).append('\n')
         append("classes: ").append(apk.classes.size)
         append(" (use apk_search to find one by name)")
@@ -1133,6 +1249,11 @@ class AgentToolExecutor @Inject constructor(
             "apk_unreadable" ->
                 "The APK could not be read — it may be truncated or not a zip at all."
             "query" -> "The search text was empty. Pass the word or URL to look for."
+            "class" -> "No class name was given. Pass a name such as com.example.MainActivity."
+            "class_not_found" ->
+                "No such class in this APK. Use apk_search to find the right name first."
+            "no_resources" ->
+                "This APK has no resources.arsc (it may be a library or an obfuscated stub)."
             // Policy refusals arrive as full sentences ("refusing to delete from the
             // filesystem root"); anything else is an argument we do not recognise.
             else -> if (error.reason.contains(' ')) {

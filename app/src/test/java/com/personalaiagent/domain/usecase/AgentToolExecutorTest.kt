@@ -189,7 +189,7 @@ class AgentToolExecutorTest {
 
     @Test
     fun `catalog exposes json schemas and a system prompt`() {
-        assertEquals(25, AgentToolCatalog.tools.size)
+        assertEquals(27, AgentToolCatalog.tools.size)
         AgentToolCatalog.tools.forEach { tool ->
             val schema = Json.parseToJsonElement(tool.parametersJson)
             assertTrue(schema.toString().contains("object"))
@@ -498,6 +498,29 @@ class AgentToolExecutorTest {
         )
         assertTrue(search.ok)
         assertTrue(search.output, search.output.contains("https://api.example.com/v1/notes"))
+    }
+
+    @Test
+    fun `apk_class summarises a class, apk_resources lists the table`() = runTest {
+        workspace.binaries["app.apk"] = javaClass.getResourceAsStream("/fixtures/mini.apk")!!
+            .use { it.readBytes() }
+
+        val klass = executor.execute(
+            call(AgentToolCatalog.APK_CLASS, """{"path":"app.apk","class":"MainActivity"}"""),
+        )
+        assertTrue(klass.ok)
+        assertTrue(klass.output, klass.output.contains("com.example.mini.MainActivity"))
+        assertTrue(klass.output, klass.output.contains("public void onCreate(Bundle)"))
+
+        val resources = executor.execute(
+            call(AgentToolCatalog.APK_RESOURCES, """{"path":"app.apk","query":"app_name"}"""),
+        )
+        assertTrue(resources.ok)
+        assertTrue(resources.output, resources.output.contains("string/app_name = Mini App"))
+
+        val info = executor.execute(call(AgentToolCatalog.APK_INFO, """{"path":"app.apk"}"""))
+        assertTrue(info.ok)
+        assertTrue(info.output, info.output.contains("label: Mini App (string/app_name)"))
     }
 
     @Test

@@ -178,6 +178,7 @@ docs/PHASE18.md                          a 40-step budget, a closing report inst
 docs/PHASE19.md                          no step ceiling, a resumed stream after a cut, plain chat with no tools
 docs/PHASE20.md                          reading an APK on the phone: binary manifest, entries, classes, strings
 docs/APK-AGENT-STUDY.md                  reading the user's APK Agent app and what was (and was not) merged
+docs/PHASE21.md                          resources.arsc and dex class summaries: what a resource or a class really is
 ```
 
 ## Security model (summary)
@@ -312,3 +313,8 @@ components; `apk_info`, `apk_files` and `apk_search` report entries, native ABIs
 strings. Reading only — decompiling, rebuilding, signing and installing an APK stay out, and the
 system prompt says so instead of promising it. [`docs/APK-AGENT-STUDY.md`](docs/APK-AGENT-STUDY.md)
 records how the 63 MB APK was read and what exactly was and was not merged.
+
+[`docs/PHASE21.md`](docs/PHASE21.md) goes one level deeper: an `ArscParser` turns `resources.arsc`
+into resolved values (`@string/app_name` → `Mini App`, a theme → `Theme.Mini`) and a `DexFile` reader
+builds class summaries — superclass, fields, method signatures — from the dex class table. `apk_class`
+and `apk_resources` expose them (27 tools). Bytecode is still not disassembled, and the report says so.

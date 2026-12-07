@@ -82,7 +82,7 @@ Kilo. الملف اتقرأ بالكامل — التفاصيل في [`APK-AGENT
 |---|---|
 | البناء | `:app:assembleDebug` ✅ |
 | الاختبارات | **325 ناجح، 0 فاشل** (كانوا 312 قبل المرحلة 19، و315 قبل دي) |
-| CI | [`47861901300`](https://github.com/123amramr123amr-svg/Kilo/actions/runs/47861901300) — success عند `e1919df` |
+| CI | [`47861900905`](https://github.com/123amramr123amr-svg/Kilo/actions/runs/47861900905) — success عند `e1919df` |
 | APK | `personal-ai-agent-debug.apk` — **19,876,359 بايت**، اتحُدّث 2026-12-07 16:13 UTC |
 
 رابط التحميل: <https://github.com/123amramr123amr-svg/Kilo/releases/download/phase1-debug/personal-ai-agent-debug.apk>

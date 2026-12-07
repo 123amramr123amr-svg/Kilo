@@ -89,7 +89,8 @@ class ApkInspectorTest {
             classes.map { it.name },
         )
         val note = classes.first { it.name.endsWith("Note") }
-        assertEquals(listOf("long id", "String title"), note.fields.map { "${it.type} ${it.name}" })
+        // Fields keep the qualified type; method signatures use simple names.
+        assertEquals(listOf("long id", "java.lang.String title"), note.fields.map { "${it.type} ${it.name}" })
         assertEquals(emptyList<String>(), note.methods.map { it.signature })
     }
 

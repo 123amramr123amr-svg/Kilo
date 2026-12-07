@@ -210,5 +210,3 @@ jobs:
           done
           echo "::error::Could not publish the APK to release $TAG"
           exit 1
-
-# Touch: a workflow change makes GitHub re-evaluate the pipeline and fire it.

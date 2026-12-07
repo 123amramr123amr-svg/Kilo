@@ -12,11 +12,16 @@ data class DexMethod(
     val accessFlags: Int,
 ) {
     /** `public void onCreate(Bundle)` — the shape a person recognises. */
+    private fun simple(type: String): String =
+        if (type.endsWith("[]")) simple(type.dropLast(2)) + "[]" else type.substringAfterLast('.')
+
     val signature: String
         get() {
             val prefix = DexFile.access(accessFlags)
             val head = if (prefix.isEmpty()) "" else "$prefix "
-            return "$head$returnType $name(${parameters.joinToString(", ")})"
+            // Simple names: `onCreate(Bundle)`, the way a class view reads.
+            val parametersText = parameters.joinToString(", ") { simple(it) }
+            return "$head${simple(returnType)} $name($parametersText)"
         }
 }
 

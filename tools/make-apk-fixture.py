@@ -243,7 +243,7 @@ def build_dex():
 
     def add_descriptor(descriptor):
         types.add(descriptor)
-        strings.add(descriptor[1:-1] if descriptor.startswith("L") else descriptor)
+        strings.add(descriptor)
 
     def shorty(descriptor):
         return "L" if descriptor.startswith("L") else descriptor
@@ -269,6 +269,7 @@ def build_dex():
     for parameter, returns in protos:
         strings.add((shorty(parameter) if parameter else "") + shorty(returns))
 
+    strings.update({"https://api.example.com/v1/notes", "com.example.mini.notes"})
     strings = sorted(strings)
     types = sorted(types)
     string_index = {value: index for index, value in enumerate(strings)}
@@ -297,6 +298,30 @@ def build_dex():
         string_data += uleb(len(encoded)) + encoded + b"\x00"
 
     data = bytearray(string_data)
+
+    # Type lists (method parameters) live in the data section too, so they are
+    # written before class_data and their offsets are recorded as we go.
+    type_lists = {}
+
+    def type_list(parameters):
+        if not parameters:
+            return 0
+        key = tuple(parameters)
+        if key in type_lists:
+            return type_lists[key]
+        offset = data_off + len(data)
+        data.extend(struct.pack("<I", len(parameters)))
+        for value in parameters:
+            data.extend(struct.pack("<H", value))
+        while len(data) % 4:
+            data.append(0)
+        type_lists[key] = offset
+        return offset
+
+    proto_parameters = {}
+    for parameter, returns in protos:
+        if parameter:
+            proto_parameters[(parameter, returns)] = type_list([type_index[parameter]])
 
     class_data_offsets = []
     for spec in CLASS_SPECS:
@@ -328,11 +353,13 @@ def build_dex():
     for offset in string_offsets:
         body += struct.pack("<I", offset)
     for descriptor in types:
-        name = descriptor[1:-1] if descriptor.startswith("L") else descriptor
-        body += struct.pack("<I", string_index[name])
+        body += struct.pack("<I", string_index[descriptor])
     for parameter, returns in protos:
         shorty_text = (shorty(parameter) if parameter else "") + shorty(returns)
-        body += struct.pack("<III", string_index[shorty_text], type_index[returns], 0)
+        body += struct.pack(
+            "<III", string_index[shorty_text], type_index[returns],
+            proto_parameters.get((parameter, returns), 0),
+        )
     for class_idx, type_idx, name_idx in fields:
         body += struct.pack("<HHI", class_idx, type_idx, name_idx)
     for class_idx, proto_idx, name_idx in methods:

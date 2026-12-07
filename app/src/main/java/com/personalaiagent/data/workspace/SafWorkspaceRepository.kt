@@ -135,6 +135,32 @@ class SafWorkspaceRepository @Inject constructor(
     override suspend fun read(path: String, maxBytes: Int): Outcome<WorkspaceFile> =
         withContext(Dispatchers.IO) { readBlocking(path, maxBytes) }
 
+    override suspend fun readBytes(path: String, maxBytes: Int): Outcome<ByteArray> =
+        withContext(Dispatchers.IO) {
+            val normalized = WorkspacePaths.normalize(path)
+                ?: return@withContext Outcome.Failure(AppError.InvalidInput("path"))
+            if (normalized.isEmpty()) return@withContext Outcome.Failure(AppError.InvalidInput("path"))
+            runCatching {
+                val tree = currentTree() ?: return@runCatching Outcome.Failure(AppError.NoWorkspace)
+                val document = resolveDocument(tree, normalized)
+                    ?: return@runCatching Outcome.Failure(AppError.Unknown("not_found"))
+                val limit = maxBytes.coerceAtLeast(1)
+                val bytes = contentResolver.openInputStream(document)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0
+                    while (total < limit) {
+                        val read = input.read(buffer, 0, minOf(buffer.size, limit - total))
+                        if (read <= 0) break
+                        out.write(buffer, 0, read)
+                        total += read
+                    }
+                    out.toByteArray()
+                } ?: return@runCatching Outcome.Failure(AppError.Unknown("unreadable"))
+                Outcome.Success(bytes)
+            }.getOrElse { error -> Outcome.Failure(AppError.Unknown(error.message ?: "read_failed")) }
+        }
+
     private suspend fun readBlocking(path: String, maxBytes: Int): Outcome<WorkspaceFile> {
         val normalized = WorkspacePaths.normalize(path)
             ?: return Outcome.Failure(AppError.InvalidInput("path"))

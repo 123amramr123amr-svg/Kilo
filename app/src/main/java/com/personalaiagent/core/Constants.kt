@@ -64,6 +64,15 @@ object AppConstants {
     /** Messages in one run before the oldest exchanges are dropped (not a step cap). */
     const val MAX_RUN_TURNS = 160
 
+    /**
+     * Largest APK the analysis tools will open.
+     *
+     * 63 MB is the size of a real app with a bundled toolchain, and it is read in
+     * one pass into memory: bigger than this and the phone is better off being
+     * told the file is too large than being pushed into an out-of-memory crash.
+     */
+    const val MAX_APK_BYTES = 64 * 1024 * 1024
+
     /** Largest file the agent may read in one call (chunked via offset/limit). */
     const val MAX_TOOL_READ_BYTES = 240_000
 

@@ -176,6 +176,8 @@ docs/PHASE16.md                          share target, run notifications, prompt
 docs/PHASE17.md                          cache-friendly prompt, trimmed tool output, measured speed, answer rules
 docs/PHASE18.md                          a 40-step budget, a closing report instead of a step-limit error, honest tool errors
 docs/PHASE19.md                          no step ceiling, a resumed stream after a cut, plain chat with no tools
+docs/PHASE20.md                          reading an APK on the phone: binary manifest, entries, classes, strings
+docs/APK-AGENT-STUDY.md                  reading the user's APK Agent app and what was (and was not) merged
 ```
 
 ## Security model (summary)
@@ -302,3 +304,11 @@ in a step error. A stream that is cut after text is on screen is **continued** f
 (the repeated tail is trimmed, up to four reconnects), and the composer has a **Chat / Agent** chip that
 turns the conversation into a plain chat with zero tools — one setting in one place
 (`AppSettings.toolsAllowed`), no new screen, no database change.
+
+[`docs/PHASE20.md`](docs/PHASE20.md) is the merge of what the user's own **APK Agent** app does better:
+Kilo can now *read* an APK that sits in the workspace. A hand-written **binary AXML parser** (no
+`apktool`, no `jadx`) turns `AndroidManifest.xml` into package, version, SDK, permissions and
+components; `apk_info`, `apk_files` and `apk_search` report entries, native ABIs, dex classes and
+strings. Reading only — decompiling, rebuilding, signing and installing an APK stay out, and the
+system prompt says so instead of promising it. [`docs/APK-AGENT-STUDY.md`](docs/APK-AGENT-STUDY.md)
+records how the 63 MB APK was read and what exactly was and was not merged.

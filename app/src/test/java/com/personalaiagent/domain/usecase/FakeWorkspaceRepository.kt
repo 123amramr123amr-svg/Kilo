@@ -49,6 +49,16 @@ class FakeWorkspaceRepository(
         return Outcome.Success(WorkspaceFile(path, content, content.length.toLong(), truncated = false))
     }
 
+    /** Raw bytes for the binary files the analysis tools read (.apk, images…). */
+    val binaries = mutableMapOf<String, ByteArray>()
+
+    override suspend fun readBytes(path: String, maxBytes: Int): Outcome<ByteArray> {
+        binaries[path]?.let { return Outcome.Success(it.copyOf(minOf(it.size, maxBytes))) }
+        val text = files[path]
+            ?: return Outcome.Failure(com.personalaiagent.core.AppError.Unknown("not_found"))
+        return Outcome.Success(text.toByteArray().copyOf(minOf(text.length, maxBytes)))
+    }
+
     override suspend fun write(path: String, content: String, append: Boolean): Outcome<WorkspaceEntry> {
         if (workspace == null) return Outcome.Failure(com.personalaiagent.core.AppError.NoWorkspace)
         val next = if (append) (files[path] ?: "") + content else content

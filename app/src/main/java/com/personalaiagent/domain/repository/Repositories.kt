@@ -113,6 +113,15 @@ interface WorkspaceRepository {
 
     suspend fun read(path: String, maxBytes: Int = AppConstants.MAX_TOOL_READ_BYTES): Outcome<WorkspaceFile>
 
+    /**
+     * Reads a file as raw bytes.
+     *
+     * `read` returns text, which is right for a file the model will look at, and
+     * wrong for everything else: an APK opened as text is noise. This is the door
+     * the analysis tools use instead.
+     */
+    suspend fun readBytes(path: String, maxBytes: Int = AppConstants.MAX_APK_BYTES): Outcome<ByteArray>
+
     /** Creates or overwrites a text file, creating parent folders as needed. */
     suspend fun write(path: String, content: String, append: Boolean = false): Outcome<WorkspaceEntry>
 

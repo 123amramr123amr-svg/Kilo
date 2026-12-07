@@ -469,4 +469,44 @@ class AgentToolExecutorTest {
         assertTrue(result.output.contains("read_file only returns text"))
     }
 
+
+    @Test
+    fun `apk_info answers with the package and permissions of a real apk`() = runTest {
+        workspace.binaries["app.apk"] = javaClass.getResourceAsStream("/fixtures/mini.apk")!!
+            .use { it.readBytes() }
+        val result = executor.execute(call(AgentToolCatalog.APK_INFO, """{"path":"app.apk"}"""))
+
+        assertTrue(result.ok)
+        assertTrue(result.output, result.output.contains("package: com.example.mini"))
+        assertTrue(result.output, result.output.contains("android.permission.INTERNET"))
+        assertTrue(result.output, result.output.contains("activities"))
+    }
+
+    @Test
+    fun `apk_files lists entries by prefix, apk_search finds text`() = runTest {
+        workspace.binaries["app.apk"] = javaClass.getResourceAsStream("/fixtures/mini.apk")!!
+            .use { it.readBytes() }
+
+        val files = executor.execute(
+            call(AgentToolCatalog.APK_FILES, """{"path":"app.apk","prefix":"lib/"}"""),
+        )
+        assertTrue(files.ok)
+        assertTrue(files.output, files.output.contains("lib/arm64-v8a/libmini.so"))
+
+        val search = executor.execute(
+            call(AgentToolCatalog.APK_SEARCH, """{"path":"app.apk","query":"api.example"}"""),
+        )
+        assertTrue(search.ok)
+        assertTrue(search.output, search.output.contains("https://api.example.com/v1/notes"))
+    }
+
+    @Test
+    fun `apk tools refuse a file that is not an apk`() = runTest {
+        workspace.binaries["notes.txt"] = "plain text".toByteArray()
+        val result = executor.execute(call(AgentToolCatalog.APK_INFO, """{"path":"notes.txt"}"""))
+
+        assertFalse(result.ok)
+        assertTrue(result.output, result.output.contains("ERROR"))
+    }
+
 }

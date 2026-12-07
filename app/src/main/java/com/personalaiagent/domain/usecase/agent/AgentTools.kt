@@ -57,6 +57,12 @@ object AgentToolCatalog {
     const val SKILL = "skill"
     const val REMEMBER = "remember"
 
+    // Reading an APK that is sitting in the workspace: what a person checks before
+    // touching an unknown app (package, permissions, components, classes).
+    const val APK_INFO = "apk_info"
+    const val APK_FILES = "apk_files"
+    const val APK_SEARCH = "apk_search"
+
     val tools: List<AgentTool> = listOf(
         AgentTool(
             name = LIST_FILES,
@@ -282,6 +288,41 @@ object AgentToolCatalog {
         ),
 
         AgentTool(
+            name = APK_INFO,
+            description = "Read an APK file in the workspace and report what it declares: package, " +
+                "version, min/target SDK, permissions, activities, services, receivers, providers, " +
+                "native ABIs, dex count and whether it is signed. Reading only — no decompiling.",
+            parametersJson = """
+                {"type":"object","properties":{
+                  "path":{"type":"string","description":"Relative path of the .apk file"}
+                },"required":["path"]}
+            """.trimIndent(),
+        ),
+        AgentTool(
+            name = APK_FILES,
+            description = "List the entries inside an APK (zip), with sizes, optionally only those " +
+                "starting with a prefix such as lib/ or res/.",
+            parametersJson = """
+                {"type":"object","properties":{
+                  "path":{"type":"string","description":"Relative path of the .apk file"},
+                  "prefix":{"type":"string","description":"Optional entry prefix to filter by"},
+                  "limit":{"type":"integer","description":"How many entries to list (default 80)"}
+                },"required":["path"]}
+            """.trimIndent(),
+        ),
+        AgentTool(
+            name = APK_SEARCH,
+            description = "Search the text inside an APK (class names, resource strings, URLs) for a " +
+                "word and return the matching lines. Case-insensitive.",
+            parametersJson = """
+                {"type":"object","properties":{
+                  "path":{"type":"string","description":"Relative path of the .apk file"},
+                  "query":{"type":"string","description":"Text to look for"},
+                  "limit":{"type":"integer","description":"Maximum matches (default 40)"}
+                },"required":["path","query"]}
+            """.trimIndent(),
+        ),
+        AgentTool(
             name = REMEMBER,
             description = "Save a durable rule or preference into AURA.md in the workspace, so " +
                 "every future conversation follows it. Use it when the user states a lasting " +
@@ -329,6 +370,10 @@ object AgentToolCatalog {
         - You cannot build an APK: there is no Android SDK, compiler or Gradle on the phone.
           If the user wants an APK, write the complete project (and a CI workflow that
           builds it) and say plainly that it must be built on a computer or in CI.
+        - apk_info / apk_files / apk_search read an APK that is in the workspace: package,
+          version, permissions, components, entries, class names, strings. They are read-only:
+          you cannot decompile to smali, rebuild, sign or install an APK. Say that plainly
+          instead of promising a modification you cannot make.
         - Answer in the language the user writes in.
         - When the task is done, summarise briefly what changed and list the paths.
 
@@ -419,6 +464,21 @@ class AgentToolExecutor @Inject constructor(
             AgentToolCatalog.QUESTION -> askUser(args)
             AgentToolCatalog.SKILL -> loadSkill(args)
             AgentToolCatalog.REMEMBER -> rememberNote(args)
+            AgentToolCatalog.APK_INFO -> withPath(argumentString(args, "path")) { apkInfo(it) }
+            AgentToolCatalog.APK_FILES -> withPath(argumentString(args, "path")) { safe ->
+                apkFiles(
+                    path = safe,
+                    prefix = argumentString(args, "prefix"),
+                    limit = argumentInt(args, "limit", 80).coerceIn(1, 500),
+                )
+            }
+            AgentToolCatalog.APK_SEARCH -> withPath(argumentString(args, "path")) { safe ->
+                apkSearch(
+                    path = safe,
+                    query = argumentString(args, "query"),
+                    limit = argumentInt(args, "limit", 40).coerceIn(1, 200),
+                )
+            }
             AgentToolCatalog.LIST_APPS -> listApps()
             AgentToolCatalog.OPEN_APP -> device.openApp(argumentString(args, "app"))
             AgentToolCatalog.WEB_SEARCH -> device.webSearch(argumentString(args, "query"))
@@ -934,6 +994,110 @@ class AgentToolExecutor @Inject constructor(
         if (!entry.isDirectory) append(" (${entry.size} bytes)")
     }
 
+    // ------------------------------------------------------------------ APKs
+
+    /**
+     * Reads an APK from the workspace as bytes and reports what it declares.
+     *
+     * The tools are read-only on purpose: they answer "what is this app", which is
+     * the question a person asks before editing anything, and they cannot change a
+     * file, install anything or run another app's code. Decompiling, rebuilding and
+     * signing need a whole toolchain and a different security model, so the honest
+     * answer to "modify this APK" stays: not on the phone, in a build pipeline.
+     */
+    private suspend fun apkInfo(path: String): Outcome<String> {
+        val bytes = when (val read = workspace.readBytes(path, AppConstants.MAX_APK_BYTES)) {
+            is Outcome.Failure -> return Outcome.Failure(read.error)
+            is Outcome.Success -> read.value
+        }
+        return when (val snapshot = ApkInspector.inspect(bytes)) {
+            is Outcome.Failure -> snapshot
+            is Outcome.Success -> Outcome.Success(renderApk(snapshot.value))
+        }
+    }
+
+    private suspend fun apkFiles(path: String, prefix: String, limit: Int): Outcome<String> {
+        val bytes = when (val read = workspace.readBytes(path, AppConstants.MAX_APK_BYTES)) {
+            is Outcome.Failure -> return Outcome.Failure(read.error)
+            is Outcome.Success -> read.value
+        }
+        return when (val snapshot = ApkInspector.inspect(bytes)) {
+            is Outcome.Failure -> snapshot
+            is Outcome.Success -> {
+                val matching = snapshot.value.entries.filter { it.name.startsWith(prefix) }
+                Outcome.Success(
+                    buildString {
+                        append(matching.size).append(" entries")
+                        if (prefix.isNotBlank()) append(" starting with ").append(prefix)
+                        append(" (showing ").append(minOf(limit, matching.size)).append("):\n")
+                        matching.take(limit).forEach { entry ->
+                            append(entry.name).append("  ").append(entry.bytes).append(" bytes\n")
+                        }
+                    }.trimEnd(),
+                )
+            }
+        }
+    }
+
+    private suspend fun apkSearch(path: String, query: String, limit: Int): Outcome<String> {
+        val bytes = when (val read = workspace.readBytes(path, AppConstants.MAX_APK_BYTES)) {
+            is Outcome.Failure -> return Outcome.Failure(read.error)
+            is Outcome.Success -> read.value
+        }
+        return when (val hits = ApkInspector.search(bytes, query, limit)) {
+            is Outcome.Failure -> hits
+            is Outcome.Success -> if (hits.value.isEmpty()) {
+                Outcome.Success("No match for \"$query\" inside this APK.")
+            } else {
+                Outcome.Success(hits.value.joinToString("\n"))
+            }
+        }
+    }
+
+    /** The APK facts as text the model can reason about, not a data dump. */
+    private fun renderApk(apk: ApkSnapshot): String = buildString {
+        append("APK: ").append(humanSize(apk.totalBytes))
+        append(" · ").append(apk.entries.size).append(" entries")
+        append(" · ").append(apk.dexCount).append(" dex")
+        append(" · ").append(if (apk.signed) "signed" else "no signature found").append('\n')
+        val manifest = apk.manifest
+        if (manifest == null) {
+            append("AndroidManifest.xml could not be read (the file may not be an APK).\n")
+        } else {
+            append("package: ").append(manifest.packageName).append('\n')
+            append("version: ").append(manifest.versionName ?: "?").append(" (")
+                .append(manifest.versionCode ?: "?").append(")\n")
+            append("sdk: ").append(manifest.minSdk ?: "?").append(" → ")
+                .append(manifest.targetSdk ?: "?").append('\n')
+            if (!manifest.label.isNullOrBlank()) append("label: ").append(manifest.label).append('\n')
+            append("permissions (").append(manifest.permissions.size).append("): ")
+            append(manifest.permissions.take(20).joinToString(", ").ifBlank { "none" })
+            if (manifest.permissions.size > 20) append(", …")
+            append('\n')
+            appendList("activities", manifest.activities)
+            appendList("services", manifest.services)
+            appendList("receivers", manifest.receivers)
+            appendList("providers", manifest.providers)
+        }
+        if (apk.abis.isNotEmpty()) append("native ABIs: ").append(apk.abis.joinToString(", ")).append('\n')
+        append("classes: ").append(apk.classes.size)
+        append(" (use apk_search to find one by name)")
+    }
+
+    private fun StringBuilder.appendList(label: String, values: List<String>) {
+        if (values.isEmpty()) return
+        append(label).append(" (").append(values.size).append("): ")
+        append(values.take(8).joinToString(", "))
+        if (values.size > 8) append(", …")
+        append('\n')
+    }
+
+    private fun humanSize(bytes: Long): String = when {
+        bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L -> String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0)
+        else -> "$bytes bytes"
+    }
+
     /**
      * A failed tool call has to tell the model *what to change*, not just that it
      * failed.
@@ -964,6 +1128,11 @@ class AgentToolExecutor @Inject constructor(
             "prompt" -> "The `prompt` argument was empty. Pass what the image should show."
             "name" -> "The `name` argument was empty. Pass the app name."
             "unknown_tool" -> "There is no such tool. Use one of the tools listed in your instructions."
+            "not_an_apk" ->
+                "That file is not an APK: it does not start like one. Point the tool at an .apk file."
+            "apk_unreadable" ->
+                "The APK could not be read — it may be truncated or not a zip at all."
+            "query" -> "The search text was empty. Pass the word or URL to look for."
             // Policy refusals arrive as full sentences ("refusing to delete from the
             // filesystem root"); anything else is an argument we do not recognise.
             else -> if (error.reason.contains(' ')) {

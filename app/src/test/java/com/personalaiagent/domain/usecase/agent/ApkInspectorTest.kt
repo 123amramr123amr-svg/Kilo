@@ -1,0 +1,104 @@
+package com.personalaiagent.domain.usecase.agent
+
+import com.personalaiagent.core.AppError
+import com.personalaiagent.core.Outcome
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Reads the fixture APK in `src/test/resources/fixtures/mini.apk`.
+ *
+ * The fixture is a real zip whose AndroidManifest.xml is a real binary AXML
+ * document (made by `tools/make-apk-fixture.py`), so these tests exercise the
+ * parser against the format a phone actually hands it.
+ */
+class ApkInspectorTest {
+
+    private fun fixture(): ByteArray =
+        javaClass.getResourceAsStream("/fixtures/mini.apk")?.use { it.readBytes() }
+            ?: error("fixtures/mini.apk is missing")
+
+    private fun snapshot(): ApkSnapshot {
+        val result = ApkInspector.inspect(fixture())
+        assertTrue("the fixture must read as an APK", result is Outcome.Success)
+        return (result as Outcome.Success).value
+    }
+
+    @Test
+    fun `the manifest is read out of binary xml`() {
+        val manifest = snapshot().manifest
+        assertNotNull("the manifest must parse", manifest)
+        manifest!!
+        assertEquals("com.example.mini", manifest.packageName)
+        assertEquals("1.2", manifest.versionName)
+        assertEquals(7L, manifest.versionCode)
+        assertEquals(24, manifest.minSdk)
+        assertEquals(34, manifest.targetSdk)
+        assertEquals("Mini App", manifest.label)
+        assertEquals(listOf("com.example.mini.MainActivity"), manifest.activities)
+        assertEquals(listOf("com.example.mini.SyncService"), manifest.services)
+        assertEquals(listOf("com.example.mini.BootReceiver"), manifest.receivers)
+        assertEquals(listOf("com.example.mini.NotesProvider"), manifest.providers)
+    }
+
+    @Test
+    fun `permissions are listed with their full names`() {
+        val permissions = snapshot().manifest?.permissions.orEmpty()
+        assertTrue(
+            "both declared permissions must be there: $permissions",
+            permissions.containsAll(
+                listOf("android.permission.INTERNET", "android.permission.CAMERA"),
+            ),
+        )
+    }
+
+    @Test
+    fun `entries native abis and the signature are reported`() {
+        val apk = snapshot()
+        assertTrue(apk.entries.any { it.name == "classes.dex" })
+        assertTrue(apk.entries.any { it.name == "lib/arm64-v8a/libmini.so" })
+        assertEquals(listOf("arm64-v8a"), apk.abis)
+        assertEquals(1, apk.dexCount)
+        assertTrue("META-INF/CERT.RSA means it is signed", apk.signed)
+    }
+
+    @Test
+    fun `class names come out of the dex string table`() {
+        val classes = snapshot().classes
+        assertTrue("classes: $classes", classes.contains("Lcom/example/mini/MainActivity;"))
+        assertTrue("classes: $classes", classes.contains("Lcom/example/mini/data/ApiClient;"))
+    }
+
+    @Test
+    fun `searching finds a url and a class inside the apk`() {
+        val url = ApkInspector.search(fixture(), "api.example.com")
+        assertTrue(url is Outcome.Success)
+        assertTrue(
+            "the url must be found: $url",
+            (url as Outcome.Success).value.any { it.contains("https://api.example.com/v1/notes") },
+        )
+
+        val klass = ApkInspector.search(fixture(), "MainActivity")
+        assertTrue(
+            "the class name must be found",
+            (klass as Outcome.Success).value.any { it.contains("MainActivity") },
+        )
+    }
+
+    @Test
+    fun `something that is not an apk is refused, not parsed`() {
+        val notAnApk = "just some text".toByteArray()
+        val result = ApkInspector.inspect(notAnApk)
+        assertTrue(result is Outcome.Failure)
+        assertEquals(AppError.InvalidInput("not_an_apk"), (result as Outcome.Failure).error)
+    }
+
+    @Test
+    fun `an empty search is an error the model can act on`() {
+        val result = ApkInspector.search(fixture(), "   ")
+        assertTrue(result is Outcome.Failure)
+        assertEquals(AppError.InvalidInput("query"), (result as Outcome.Failure).error)
+    }
+}

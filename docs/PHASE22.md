@@ -80,7 +80,7 @@ apk_patch  →  apk_sign  →  apk_install
 |---|---|
 | البناء | `:app:assembleDebug` ✅ |
 | الاختبارات | **345 ناجح، 0 فاشل** (كانوا 330 قبل المرحلتين) |
-| CI | [`48318991631`](https://github.com/123amramr123amr-svg/Kilo/actions/runs/48318991631) — success عند `d280bc8` |
+| CI | [`48323096032`](https://github.com/123amramr123amr-svg/Kilo/actions/runs/48323096032) — success عند `8d44308` |
 | APK | `personal-ai-agent-debug.apk` — **20,106,235 بايت** |
 
 ### اللي اتصادف واحنا بنبني

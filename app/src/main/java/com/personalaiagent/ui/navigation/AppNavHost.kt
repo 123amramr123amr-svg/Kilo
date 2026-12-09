@@ -64,6 +64,7 @@ import com.personalaiagent.ui.screens.providers.ProviderEditScreen
 import com.personalaiagent.ui.screens.providers.ProvidersScreen
 import com.personalaiagent.ui.screens.schedules.SchedulesScreen
 import com.personalaiagent.ui.screens.studio.FlashcardsScreen
+import com.personalaiagent.ui.screens.studio.PdfStudioScreen
 import com.personalaiagent.ui.screens.settings.SettingsScreen
 import com.personalaiagent.ui.screens.tasks.TaskDetailScreen
 import com.personalaiagent.ui.screens.team.TeamRoleEditScreen
@@ -255,6 +256,10 @@ fun AppNavHost(
                     FlashcardsScreen(onBack = { navController.popBackStack() })
                 }
 
+                composable(Routes.PDF_STUDIO) {
+                    PdfStudioScreen(onBack = { navController.popBackStack() })
+                }
+
                 composable(Routes.SCHEDULES) {
                     SchedulesScreen(onBack = { navController.popBackStack() })
                 }
@@ -270,6 +275,7 @@ fun AppNavHost(
                         onOpenWorkspace = { navController.navigate(Routes.WORKSPACE) },
                         onOpenSchedules = { navController.navigate(Routes.SCHEDULES) },
                         onOpenFlashcards = { navController.navigate(Routes.FLASHCARDS) },
+                        onOpenPdfStudio = { navController.navigate(Routes.PDF_STUDIO) },
                     )
                 }
 

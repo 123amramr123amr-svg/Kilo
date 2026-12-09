@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Workspaces
 import androidx.compose.material.icons.rounded.Vibration
@@ -93,6 +94,7 @@ fun SettingsScreen(
     onOpenTeam: () -> Unit,
     onOpenSchedules: () -> Unit,
     onOpenFlashcards: () -> Unit,
+    onOpenPdfStudio: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -222,6 +224,13 @@ fun SettingsScreen(
                     title = stringResource(R.string.flashcards_open),
                     subtitle = stringResource(R.string.flashcards_open_body),
                     onClick = onOpenFlashcards,
+                )
+                com.personalaiagent.ui.components.Divider()
+                SettingsRow(
+                    icon = Icons.Rounded.PictureAsPdf,
+                    title = stringResource(R.string.pdf_open),
+                    subtitle = stringResource(R.string.pdf_open_body),
+                    onClick = onOpenPdfStudio,
                 )
                 com.personalaiagent.ui.components.Divider()
                 SettingsRow(

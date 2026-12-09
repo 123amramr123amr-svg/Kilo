@@ -23,6 +23,7 @@ object Routes {
     const val TEAM_ROLE_EDIT = "team_role?roleId={roleId}"
     const val SCHEDULES = "schedules"
     const val FLASHCARDS = "flashcards"
+    const val PDF_STUDIO = "pdf_studio"
 
     fun modelSettings(modelId: String) = "model_settings/${encode(modelId)}"
 

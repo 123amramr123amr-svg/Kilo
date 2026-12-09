@@ -69,6 +69,11 @@ object PdfTextExtractor {
                 buffer.copyOf(total)
             }
         }.getOrNull() ?: return Result(emptyList(), 0, 0.0, truncated)
+        return extract(bytes, truncated)
+    }
+
+    /** The same reader, for bytes that never became a file (a SAF pick, for example). */
+    fun extract(bytes: ByteArray, truncated: Boolean = false): Result {
 
         val blocks = mutableListOf<String>()
         var streams = 0

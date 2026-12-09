@@ -368,7 +368,7 @@ object AgentToolCatalog {
         ),
         AgentTool(
             name = APK_SIGN,
-            description = "Sign an APK with a fresh RSA key (APK Signature Scheme v2 and v3) and " +
+            description = "Sign an APK with a fresh RSA key (JAR v1 plus APK Signature Scheme v2/v3) and " +
                 "write the signed file into the workspace. Reports the certificate fingerprint.",
             parametersJson = """
                 {"type":"object","properties":{
@@ -1321,7 +1321,7 @@ class AgentToolExecutor @Inject constructor(
         return Outcome.Success(
             buildString {
                 append("Signed ").append(out).append(" · ").append(humanSize(signed.size.toLong()))
-                append(" · v2/v3 · ").append(
+                append(" · v1+v2+v3 · ").append(
                     if (verification == "verified") "signature verified" else "signature NOT verified ($verification)",
                 )
                 append('\n')

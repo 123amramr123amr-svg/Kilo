@@ -87,7 +87,10 @@ class ApkStudioTest {
     @Test
     fun `an apk signed with a fresh key verifies, and an unsigned one does not`() {
         val unsigned = archive().withoutOldSignature().toBytes()
-        assertTrue("the fixture itself is unsigned by apksig", !ApkSignerTool.verify(unsigned))
+        assertTrue(
+            "the fixture itself is unsigned by apksig: ${ApkSignerTool.verifyReport(unsigned)}",
+            !ApkSignerTool.verify(unsigned),
+        )
 
         val key = (SigningKeys.create() as Outcome.Success).value
         val signed = ApkSignerTool.sign(unsigned, key)

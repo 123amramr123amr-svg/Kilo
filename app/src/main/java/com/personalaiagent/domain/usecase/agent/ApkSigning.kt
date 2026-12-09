@@ -184,7 +184,9 @@ object ApkSignerTool {
             ApkSigner.Builder(listOf(config))
                 .setInputApk(input!!)
                 .setOutputApk(output!!)
-                .setV1SigningEnabled(false)
+                // v1 as well: a verifier that cannot read the manifest's minSdk
+                // (ours is a fixture) assumes the worst and demands META-INF.
+                .setV1SigningEnabled(true)
                 .setV2SigningEnabled(true)
                 .setV3SigningEnabled(true)
                 .build()

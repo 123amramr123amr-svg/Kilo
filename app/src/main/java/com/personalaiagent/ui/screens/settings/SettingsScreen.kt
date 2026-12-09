@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Workspaces
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.AlertDialog
@@ -91,6 +92,7 @@ fun SettingsScreen(
     onOpenWorkspace: () -> Unit,
     onOpenTeam: () -> Unit,
     onOpenSchedules: () -> Unit,
+    onOpenFlashcards: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -213,6 +215,13 @@ fun SettingsScreen(
                     title = stringResource(R.string.settings_schedules),
                     subtitle = stringResource(R.string.settings_schedules_desc),
                     onClick = onOpenSchedules,
+                )
+                com.personalaiagent.ui.components.Divider()
+                SettingsRow(
+                    icon = Icons.Rounded.Style,
+                    title = stringResource(R.string.flashcards_open),
+                    subtitle = stringResource(R.string.flashcards_open_body),
+                    onClick = onOpenFlashcards,
                 )
                 com.personalaiagent.ui.components.Divider()
                 SettingsRow(

@@ -178,7 +178,9 @@ class ProviderRepositoryImpl @Inject constructor(
         ProviderValidator.validate(draft)?.let { return Outcome.Failure(it) }
 
         val providerName = draft.name.ifBlank { "provider" }
+        val startedAt = time.now()
         val result = fetchAvailableModels(providerId, draft, apiKey)
+        val latencyMs = (time.now() - startedAt).coerceAtLeast(0)
         providerId?.let { id ->
             providerDao.updateStatus(
                 id = id,
@@ -191,6 +193,7 @@ class ProviderRepositoryImpl @Inject constructor(
                 ConnectionTestResult(
                     modelsFound = result.value.size,
                     providerName = providerName,
+                    latencyMs = latencyMs,
                 ),
             )
             is Outcome.Failure -> Outcome.Failure(result.error)

@@ -140,6 +140,10 @@
     <string name="providers_key_stored">مفتاح مشفّر محفوظ على هذا الجهاز</string>
     <string name="providers_key_missing">لا يوجد مفتاح محفوظ</string>
     <string name="providers_test_success">تم الاتصال · %1$d نموذجًا متاحًا</string>
+    <string name="providers_test_latency">استجاب في %1$d مللي ثانية</string>
+    <string name="providers_cap_stream">بث مباشر</string>
+    <string name="providers_cap_tools">استدعاء الأدوات</string>
+    <string name="providers_cap_models">قائمة النماذج</string>
     <string name="providers_test_failure">تعذّر الوصول إلى المزوّد: %1$s</string>
     <string name="providers_error_name">أدخل اسم عرض</string>
     <string name="providers_error_url">أدخل عنوان http(s) صالحًا</string>
@@ -404,6 +408,16 @@
     <string name="workspace_tools_off">أدوات الملفات مُعطّلة</string>
     <string name="workspace_saf_note">الوصول محدود بالمجلد الذي تختاره (إطار الوصول للتخزين). لا تُستخدم صلاحية الوصول الكامل للتخزين.</string>
     <string name="workspace_root">جذر مساحة العمل</string>
+    <string name="workspace_summary">%1$d عنصرًا · %2$s في هذا المجلد</string>
+    <string name="workspace_summary_files">%1$d ملفًا</string>
+    <string name="workspace_filter_all">الكل</string>
+    <string name="workspace_filter_folders">المجلدات</string>
+    <string name="workspace_filter_docs">المستندات</string>
+    <string name="workspace_filter_code">الشيفرة</string>
+    <string name="workspace_filter_media">الوسائط</string>
+    <string name="workspace_filter_other">أخرى</string>
+    <string name="workspace_filter_count">%1$s %2$d</string>
+    <string name="workspace_filter_empty">لا يوجد شيء من هذا النوع في هذا المجلد.</string>
 
     <!-- Permissions: storage -->
     <string name="perm_storage_name">الملفات والوسائط</string>

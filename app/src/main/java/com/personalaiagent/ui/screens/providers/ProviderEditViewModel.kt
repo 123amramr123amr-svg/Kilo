@@ -41,6 +41,8 @@ data class ProviderFormUiState(
     val isTesting: Boolean = false,
     val isSaving: Boolean = false,
     val testSuccessCount: Int? = null,
+    /** Round trip of the last successful connection test; null until one succeeds. */
+    val testLatencyMs: Long? = null,
     val testError: AppError? = null,
     val formError: AppError? = null,
     val isFetchingModels: Boolean = false,
@@ -129,7 +131,7 @@ class ProviderEditViewModel @Inject constructor(
             } else {
                 current.baseUrl
             }
-            current.copy(kind = kind, baseUrl = nextBaseUrl, testError = null, testSuccessCount = null)
+            current.copy(kind = kind, baseUrl = nextBaseUrl, testError = null, testSuccessCount = null, testLatencyMs = null)
         }
     }
 
@@ -141,6 +143,7 @@ class ProviderEditViewModel @Inject constructor(
                 name = if (current.name.isBlank()) preset.name else current.name,
                 testError = null,
                 testSuccessCount = null,
+                testLatencyMs = null,
             )
         }
     }
@@ -162,7 +165,15 @@ class ProviderEditViewModel @Inject constructor(
             _uiState.update { current -> current.copy(formError = AppError.InvalidInput("key")) }
             return
         }
-        _uiState.update { it.copy(isTesting = true, testError = null, testSuccessCount = null, formError = null) }
+        _uiState.update {
+            it.copy(
+                isTesting = true,
+                testError = null,
+                testSuccessCount = null,
+                testLatencyMs = null,
+                formError = null,
+            )
+        }
         viewModelScope.launch {
             val result = providerRepository.testConnection(
                 providerId = state.providerId,
@@ -173,6 +184,7 @@ class ProviderEditViewModel @Inject constructor(
                 current.copy(
                     isTesting = false,
                     testSuccessCount = result.getOrNull()?.modelsFound,
+                    testLatencyMs = result.getOrNull()?.latencyMs,
                     testError = (result as? com.personalaiagent.core.Outcome.Failure)?.error,
                 )
             }

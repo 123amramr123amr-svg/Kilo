@@ -19,6 +19,9 @@ data class ChatRequest(
 )
 
 /** Incremental output of a completion. */
+/** Why a response ended, normalised across providers. */
+enum class StopReason { STOP, LENGTH, TOOL_CALLS, FILTER, UNKNOWN }
+
 sealed interface ChatChunk {
     data class Delta(val text: String) : ChatChunk
 
@@ -28,6 +31,13 @@ sealed interface ChatChunk {
 
     /** Complete tool call, emitted once the provider finished streaming it. */
     data class ToolCallChunk(val call: ToolCall) : ChatChunk
+
+    /**
+     * Why the provider stopped this turn. `LENGTH` is the one that matters to a
+     * person: the answer was cut by the model's output limit, not finished.
+     */
+    data class Finished(val reason: StopReason) : ChatChunk
+
     data object Completed : ChatChunk
 }
 

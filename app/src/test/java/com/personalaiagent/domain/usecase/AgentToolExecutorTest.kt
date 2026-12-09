@@ -583,4 +583,45 @@ class AgentToolExecutorTest {
         assertTrue(result.output, result.output.contains("ERROR"))
     }
 
+
+    @Test
+    fun `a half-written source file is called out instead of silently saved`() = runTest {
+        // The defect this guards against: an answer cut by the output limit wrote a
+        // file that saved fine and failed to compile much later.
+        val write = executor.execute(
+            call(
+                AgentToolCatalog.WRITE_FILE,
+                """{"path":"src/Main.kt","content":"fun main() { println(1)"}""",
+            ),
+        )
+        assertTrue(write.ok)
+        assertTrue(write.output, write.output.contains("looks incomplete"))
+        assertTrue("append_file is the way forward", write.output.contains("append_file"))
+    }
+
+    @Test
+    fun `a balanced source file gets no warning`() = runTest {
+        val write = executor.execute(
+            call(
+                AgentToolCatalog.WRITE_FILE,
+                """{"path":"src/Ok.kt","content":"fun main() { println(1) }"}""",
+            ),
+        )
+        assertTrue(write.ok)
+        assertFalse(write.output, write.output.contains("looks incomplete"))
+    }
+
+    @Test
+    fun `an oversized write is refused with a way to finish the job`() = runTest {
+        val huge = "x".repeat(com.personalaiagent.core.AppConstants.MAX_TOOL_WRITE_CHARS + 1)
+        val write = executor.execute(
+            call(
+                AgentToolCatalog.WRITE_FILE,
+                """{"path":"big.txt","content":"$huge"}""",
+            ),
+        )
+        assertFalse("a write that cannot arrive whole is refused", write.ok)
+        assertTrue(write.output, write.output.contains("append_file"))
+        assertFalse("nothing half-written on disk", workspace.files.containsKey("big.txt"))
+    }
 }

@@ -91,7 +91,7 @@ class RunTeamUseCaseTest {
     }
 
     @Test
-    fun `each role calls its own endpoint, model and key`() = runTest {
+    fun `the whole team runs on the first role's model and key`() = runTest {
         val client = RoleAwareClient(answers = emptyMap())
         val repository = team(
             testRole("r1", "Researcher", "m-one", position = 0),
@@ -100,8 +100,10 @@ class RunTeamUseCaseTest {
 
         pipeline(repository, client).invoke(null, "go").toList()
 
-        assertEquals(listOf("sk-r1", "sk-r2"), client.requests.map { it.apiKey })
-        assertEquals(listOf("m-one", "m-two"), client.requests.map { it.modelId })
+        // One team, one model: roles differ by their instructions, not by the
+        // endpoint or the key, so two models cannot disagree about one workspace.
+        assertEquals(listOf("sk-r1", "sk-r1"), client.requests.map { it.apiKey })
+        assertEquals(listOf("m-one", "m-one"), client.requests.map { it.modelId })
         assertTrue(client.requests.all { it.baseUrl == "https://example.test/v1" })
     }
 
@@ -159,8 +161,8 @@ class RunTeamUseCaseTest {
         val failed = events.filterIsInstance<TeamEvent.Failed>().single()
         assertEquals(AppError.Auth, failed.error)
         assertEquals("FIRST PART", failed.partialText)
-        // The third role never ran.
-        assertEquals(listOf("m-one", "m-two"), client.requests.map { it.modelId })
+        // The third role never ran, and every role used the team's one model.
+        assertEquals(listOf("m-one", "m-one"), client.requests.map { it.modelId })
         assertEquals(
             MessageStatus.FAILED,
             chatRepository.messages.first { it.role == MessageRole.ASSISTANT }.status,

@@ -101,8 +101,20 @@ class AnthropicClient(
                             emit(ChatChunk.Usage(it, null))
                         }
 
-                        "message_delta" -> dto.usage?.outputTokens?.let {
-                            emit(ChatChunk.Usage(null, it))
+                        "message_delta" -> {
+                            dto.usage?.outputTokens?.let { emit(ChatChunk.Usage(null, it)) }
+                            dto.delta?.stopReason?.let { reason ->
+                                emit(
+                                    ChatChunk.Finished(
+                                        when (reason.lowercase()) {
+                                            "max_tokens" -> StopReason.LENGTH
+                                            "tool_use" -> StopReason.TOOL_CALLS
+                                            "end_turn", "stop_sequence" -> StopReason.STOP
+                                            else -> StopReason.UNKNOWN
+                                        },
+                                    ),
+                                )
+                            }
                         }
 
                         "error" -> throw ProviderException(com.personalaiagent.core.AppError.Server(0))

@@ -123,4 +123,44 @@ class StreamDecoderTest {
             decoder.decode(SseEvent(null, """{"choices":[{"delta":{"reasoning":"step"}}]}""")),
         )
     }
+
+    @Test
+    fun `openai length finish is reported as a cut answer`() {
+        val decoder = OpenAiStreamDecoder(json)
+        assertEquals(
+            ChatChunk.Finished(StopReason.LENGTH),
+            decoder.decode(
+                SseEvent(null, """{"choices":[{"delta":{},"finish_reason":"length"}]}"""),
+            ),
+        )
+        assertEquals(
+            ChatChunk.Finished(StopReason.STOP),
+            decoder.decode(
+                SseEvent(null, """{"choices":[{"delta":{},"finish_reason":"stop"}]}"""),
+            ),
+        )
+    }
+
+    @Test
+    fun `anthropic max_tokens stop is reported as a cut answer`() {
+        val decoder = AnthropicStreamDecoder(json)
+        assertEquals(
+            ChatChunk.Finished(StopReason.LENGTH),
+            decoder.decode(
+                SseEvent(
+                    "message_delta",
+                    """{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}""",
+                ),
+            ),
+        )
+        assertEquals(
+            ChatChunk.Finished(StopReason.STOP),
+            decoder.decode(
+                SseEvent(
+                    "message_delta",
+                    """{"type":"message_delta","delta":{"stop_reason":"end_turn"}}""",
+                ),
+            ),
+        )
+    }
 }

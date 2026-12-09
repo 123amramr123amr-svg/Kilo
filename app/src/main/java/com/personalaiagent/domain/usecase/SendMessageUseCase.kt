@@ -7,6 +7,7 @@ import com.personalaiagent.core.TimeProvider
 import com.personalaiagent.data.remote.ChatChunk
 import com.personalaiagent.data.remote.ChatRequest
 import com.personalaiagent.data.remote.ProviderClientRouter
+import com.personalaiagent.data.remote.StopReason
 import com.personalaiagent.data.remote.ProviderException
 import com.personalaiagent.data.remote.toAppError
 import com.personalaiagent.domain.model.AiModel
@@ -388,9 +389,13 @@ class SendMessageUseCase @Inject constructor(
                 // Declared outside the attempt loop: a stream that ends without its
                 // terminator is what the continuation below reacts to.
                 var terminated = false
+                // Why the provider ended the stream: LENGTH means "out of output
+                // tokens", which is a cut answer even when it ends on a full stop.
+                var stopReason = StopReason.UNKNOWN
                 while (true) {
                     attempt++
                     terminated = false
+                    stopReason = StopReason.UNKNOWN
                     attemptStartedAt = System.currentTimeMillis()
                     firstTokenAt = -1L
                     deltaCount = 0
@@ -416,6 +421,7 @@ class SendMessageUseCase @Inject constructor(
                                 }
 
                                 is ChatChunk.ToolCallChunk -> roundCalls += chunk.call
+                                is ChatChunk.Finished -> stopReason = chunk.reason
                                 ChatChunk.Completed -> terminated = true
                             }
                         }
@@ -467,14 +473,21 @@ class SendMessageUseCase @Inject constructor(
                 // new (a model asked to continue usually repeats the tail first).
                 var continuations = 0
                 while (
-                    !terminated &&
+                    // A provider that reports `length` and *then* closes the stream is
+                    // still a cut answer, so that reason overrides "terminated".
+                    (!terminated || stopReason == StopReason.LENGTH) &&
                     roundCalls.isEmpty() &&
                     streaming &&
                     roundText.isNotEmpty() &&
-                    looksUnfinished(roundText.toString()) &&
+                    // `length` means the provider stopped the turn, not that the
+                    // answer ended: continue it even when it reads finished.
+                    (stopReason == StopReason.LENGTH || looksUnfinished(roundText.toString())) &&
                     continuations < AppConstants.MAX_STREAM_CONTINUATIONS
                 ) {
                     continuations++
+                    // Each continuation has its own ending; the previous round's
+                    // reason must not keep this loop alive after a clean finish.
+                    stopReason = StopReason.UNKNOWN
                     val before = roundText.length
                     var continued = false
                     try {
@@ -501,6 +514,7 @@ class SendMessageUseCase @Inject constructor(
                                     tokensOut = chunk.tokenOut ?: tokensOut
                                 }
 
+                                is ChatChunk.Finished -> stopReason = chunk.reason
                                 ChatChunk.Completed -> continued = true
                                 else -> Unit
                             }

@@ -57,7 +57,7 @@ class TestRoleUseCase @Inject constructor(
                 when (chunk) {
                     is ChatChunk.Delta -> reply.append(chunk.text)
                     is ChatChunk.Usage, is ChatChunk.Reasoning,
-                    is ChatChunk.ToolCallChunk, ChatChunk.Completed -> Unit
+                    is ChatChunk.ToolCallChunk, ChatChunk.Completed, is ChatChunk.Finished -> Unit
                 }
             }
             Outcome.Success(

@@ -86,8 +86,8 @@ sealed interface TeamEvent {
 }
 
 /**
- * The team pipeline: research → analysis → build → review, each stage a **different
- * model on a different endpoint** with its own key.
+ * The team pipeline: research → analysis → build → review, all stages on **one
+ * model** — the first role's endpoint and key — with a shared environment brief.
  *
  * Every stage sees the request and everything the earlier stages handed over, and
  * every stage has the same real tools — including the file tools, which keep going
@@ -196,6 +196,12 @@ class RunTeamUseCase @Inject constructor(
         var currentText = ""
 
         try {
+            // One team, one model: the first enabled role defines the provider,
+            // endpoint and key for everyone. Roles differ by their instructions,
+            // not by their model — a team that mixes four models cannot share one
+            // understanding of the workspace, and the person configuring it has to
+            // paste four keys to get an answer.
+            val modelRole = roles.first()
             roles.forEachIndexed { index, role ->
                 currentRole = role
                 currentText = ""
@@ -207,6 +213,7 @@ class RunTeamUseCase @Inject constructor(
                 val roleOut = IntArray(1)
                 val output = runRole(
                     role = role,
+                    modelRole = modelRole,
                     index = index,
                     prompt = prompt,
                     brief = brief.toString(),
@@ -331,6 +338,7 @@ class RunTeamUseCase @Inject constructor(
      */
     private suspend fun FlowCollector<TeamEvent>.runRole(
         role: TeamRole,
+        modelRole: TeamRole,
         index: Int,
         prompt: String,
         brief: String,
@@ -342,17 +350,17 @@ class RunTeamUseCase @Inject constructor(
     ): String = run {
         // The key scheme lives in the repository, so the pipeline never has to
         // know how a role's secret is named or stored.
-        val apiKey = teamRepository.readKey(role.id)
-            ?: throw ProviderException(AppError.MissingKey(role.name))
+        val apiKey = teamRepository.readKey(modelRole.id)
+            ?: throw ProviderException(AppError.MissingKey(modelRole.name))
         val systemPrompt = rolePrompt(role, prompt, brief, rules, toolPrompt)
         val params = ModelParams(
             temperature = ROLE_TEMPERATURE,
             maxTokens = ROLE_MAX_TOKENS,
             // Anthropic takes the system prompt as a field, OpenAI as a turn.
-            systemPrompt = if (role.kind == ProviderKind.ANTHROPIC) systemPrompt else "",
+            systemPrompt = if (modelRole.kind == ProviderKind.ANTHROPIC) systemPrompt else "",
         )
         val turns = mutableListOf<ChatTurn>()
-        if (role.kind == ProviderKind.OPENAI_COMPATIBLE) {
+        if (modelRole.kind == ProviderKind.OPENAI_COMPATIBLE) {
             turns += ChatTurn(MessageRole.SYSTEM, systemPrompt)
         }
         turns += ChatTurn(MessageRole.USER, prompt)
@@ -364,10 +372,10 @@ class RunTeamUseCase @Inject constructor(
         while (true) {
             round++
             val request = ChatRequest(
-                kind = role.kind,
-                baseUrl = role.baseUrl,
+                kind = modelRole.kind,
+                baseUrl = modelRole.baseUrl,
                 apiKey = apiKey,
-                modelId = role.remoteModelId,
+                modelId = modelRole.remoteModelId,
                 messages = turns.toList(),
                 params = params,
                 tools = tools,
@@ -392,7 +400,7 @@ class RunTeamUseCase @Inject constructor(
                                 chunk.tokenOut ?: 0,
                             )
                             is ChatChunk.ToolCallChunk -> calls += chunk.call
-                            is ChatChunk.Reasoning, ChatChunk.Completed -> Unit
+                            is ChatChunk.Reasoning, ChatChunk.Completed, is ChatChunk.Finished -> Unit
                         }
                     }
                     if (roundText.isEmpty() && calls.isEmpty()) {

@@ -59,7 +59,14 @@ object AppConstants {
      * carry on from the last character. Four is enough for a flaky mobile link; the
      * answer keeps whatever arrived instead of being replaced by an error.
      */
-    const val MAX_STREAM_CONTINUATIONS = 4
+    /**
+     * How many times one answer may be continued after the provider cut it.
+     *
+     * 4 was a guess that fits a paragraph; a long file or a long explanation is
+     * several provider turns, so this is high enough to finish the work and still
+     * bounded (the loop also stops when a continuation adds nothing).
+     */
+    const val MAX_STREAM_CONTINUATIONS = 12
 
     /** Messages in one run before the oldest exchanges are dropped (not a step cap). */
     const val MAX_RUN_TURNS = 160
@@ -72,6 +79,16 @@ object AppConstants {
      * told the file is too large than being pushed into an out-of-memory crash.
      */
     const val MAX_APK_BYTES = 64 * 1024 * 1024
+
+    /**
+     * Largest text one write_file call may carry.
+     *
+     * A model that tries to write a 400 KB file in one tool call gets its arguments
+     * cut by the provider's output limit, and the file lands half-written. Refusing
+     * the oversized call and pointing at append_file turns that silent corruption
+     * into two calls that both succeed.
+     */
+    const val MAX_TOOL_WRITE_CHARS = 120_000
 
     /** Largest file the agent may read in one call (chunked via offset/limit). */
     const val MAX_TOOL_READ_BYTES = 240_000

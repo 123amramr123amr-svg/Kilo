@@ -5,6 +5,7 @@ import com.personalaiagent.data.remote.ChatChunk
 import com.personalaiagent.data.remote.ChatRequest
 import com.personalaiagent.data.remote.ProviderClient
 import com.personalaiagent.data.remote.ProviderClientRouter
+import com.personalaiagent.data.remote.StopReason
 import com.personalaiagent.domain.model.AppLanguage
 import com.personalaiagent.domain.model.AppSettings
 import com.personalaiagent.domain.model.MessageRole
@@ -96,6 +97,36 @@ private class CuttingClient(private val partial: String, private val rest: Strin
                 // No ChatChunk.Completed: the stream was cut.
             } else {
                 emit(ChatChunk.Delta(rest))
+                emit(ChatChunk.Completed)
+            }
+        }
+    }
+
+    override suspend fun fetchModels(
+        provider: Provider,
+        apiKey: String,
+        baseUrlOverride: String?,
+    ): Outcome<List<RemoteModel>> = Outcome.Success(emptyList())
+}
+
+/**
+ * A provider that stops with `length` — out of output tokens — for the first
+ * [cappedRounds] answers, then finishes normally.
+ */
+private class LengthCappedClient(private val cappedRounds: Int) : ProviderClient {
+    val requests = mutableListOf<ChatRequest>()
+
+    override fun stream(request: ChatRequest): Flow<ChatChunk> {
+        requests += request
+        val index = requests.size
+        return flow {
+            emit(ChatChunk.Delta("Part $index ends with a full stop."))
+            if (index <= cappedRounds) {
+                // The sentence reads finished, but the provider says it was cut.
+                emit(ChatChunk.Finished(StopReason.LENGTH))
+                emit(ChatChunk.Completed)
+            } else {
+                emit(ChatChunk.Finished(StopReason.STOP))
                 emit(ChatChunk.Completed)
             }
         }
@@ -212,6 +243,39 @@ class AgentUnlimitedRunTest {
         val completed = events.filterIsInstance<SendMessageEvent.Completed>().single()
         assertEquals("This answer is complete and it ends properly.", completed.fullText)
         assertEquals("no reconnect is asked for after a finished sentence", 1, client.requests.size)
+    }
+
+
+    @Test
+    fun `a length stop continues the answer even when it reads finished`() = runTest {
+        // The old logic only continued when the text *looked* cut; a provider that
+        // says "length" ended the turn mid-thought, so the text must carry on.
+        val client = LengthCappedClient(cappedRounds = 1)
+        val events = useCase(client).invoke(null, "explain everything", null).toList()
+
+        val completed = events.filterIsInstance<SendMessageEvent.Completed>().single()
+        assertEquals(2, client.requests.size)
+        assertTrue(completed.fullText.contains("Part 1"))
+        assertTrue("the second round is appended", completed.fullText.contains("Part 2"))
+    }
+
+    @Test
+    fun `a clean stop is never continued`() = runTest {
+        val client = LengthCappedClient(cappedRounds = 0)
+        val events = useCase(client).invoke(null, "a short answer", null).toList()
+
+        val completed = events.filterIsInstance<SendMessageEvent.Completed>().single()
+        assertEquals(1, client.requests.size)
+        assertEquals("Part 1 ends with a full stop.", completed.fullText)
+    }
+
+    @Test
+    fun `a provider that always caps out stops at the continuation ceiling`() = runTest {
+        // 12 continuations means at most 13 requests, and never an endless loop.
+        val client = LengthCappedClient(cappedRounds = 50)
+        useCase(client).invoke(null, "write a very long answer", null).toList()
+
+        assertEquals(13, client.requests.size)
     }
 
     @Test

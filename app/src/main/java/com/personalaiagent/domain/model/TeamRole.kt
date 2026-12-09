@@ -1,11 +1,12 @@
 package com.personalaiagent.domain.model
 
 /**
- * One agent in the team: a name, a brief, and its **own** endpoint.
+ * One agent in the team: a name and a brief.
  *
- * Every role carries its provider kind, base URL and remote model id, and its key
- * lives in the encrypted store under `team:<id>` — so a team can mix providers,
- * keys and URLs freely, which is the whole point of roles.
+ * The endpoint fields are still stored, but the pipeline runs the whole team on
+ * **one** model — the first role's. Roles differ in what they are told, not in what
+ * they run on: a team that mixes four models cannot share one understanding of the
+ * workspace, and four keys is four things to break before an answer appears.
  */
 data class TeamRole(
     val id: String,

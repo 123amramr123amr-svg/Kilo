@@ -690,6 +690,9 @@ class AgentToolExecutor @Inject constructor(
 
     private suspend fun writeFile(path: String, content: String, append: Boolean): Outcome<String> {
         binaryGuard(path)?.let { return it }
+        if (content.length > AppConstants.MAX_TOOL_WRITE_CHARS) {
+            return Outcome.Failure(AppError.InvalidInput("content_too_large"))
+        }
         val before = (workspace.read(path, AppConstants.MAX_EDITOR_BYTES) as? Outcome.Success)
             ?.value?.content
         val next = if (append) (before ?: "") + content else content
@@ -701,10 +704,30 @@ class AgentToolExecutor @Inject constructor(
                 checkpoints.record(tool, path, before, next)
                 Outcome.Success(
                     (if (append) "Appended to " else "Wrote ") + result.value.path +
-                        " (${result.value.size} bytes).",
+                        " (${result.value.size} bytes)." + incompleteNote(path, next),
                 )
             }
         }
+    }
+
+    /**
+     * Says out loud when a written source file looks cut in half.
+     *
+     * A model that runs out of output tokens mid-file writes a file that still
+     * saves fine and then fails to compile — the failure surfaces far from its
+     * cause. Counting brackets catches the common case immediately, and the note
+     * tells the model exactly how to finish the job (append the rest).
+     */
+    private fun incompleteNote(path: String, content: String): String {
+        val extension = path.substringAfterLast('.', "").lowercase()
+        if (extension !in CODE_EXTENSIONS) return ""
+        val opens = content.count { it == '{' || it == '(' || it == '[' }
+        val closes = content.count { it == '}' || it == ')' || it == ']' }
+        val quotes = content.count { it == '"' } % 2
+        if (opens == closes && quotes == 0) return ""
+        val missing = (opens - closes).coerceAtLeast(0)
+        return " NOTE: this file looks incomplete ($missing unclosed bracket(s)${if (quotes != 0) ", an odd number of quotes" else ""}). " +
+            "Write the rest with append_file instead of rewriting the whole file."
     }
 
     /**
@@ -712,6 +735,11 @@ class AgentToolExecutor @Inject constructor(
      * text is worse than a clear refusal: it opens as garbage. The model gets a
      * sentence telling it the right tool (or the plain truth for an APK).
      */
+    private val CODE_EXTENSIONS = setOf(
+        "kt", "kts", "java", "js", "ts", "jsx", "tsx", "py", "rb", "go", "rs", "c", "h", "cpp",
+        "cs", "php", "swift", "dart", "scala", "json", "xml", "yaml", "yml", "gradle", "html", "css",
+    )
+
     private val BINARY_READ_EXTENSIONS = setOf(
         "apk", "aab", "jar", "aar", "dex", "so", "zip", "gz", "tar", "7z", "rar",
         "pdf", "docx", "xlsx", "pptx", "odt", "png", "jpg", "jpeg", "webp", "gif",
@@ -1448,6 +1476,9 @@ class AgentToolExecutor @Inject constructor(
             "sign_failed" -> "Signing failed. The APK may be corrupt or use an unsupported compression."
             "key_failed" -> "Could not create the signing key on this device."
             "install_failed" -> "The system installer could not be opened."
+            "content_too_large" ->
+                "That content is larger than one write may carry. Split the file: write the first " +
+                    "part, then append the rest with append_file."
             "not_a_dex" -> "That file has no readable dex inside it."
             "dex_unreadable" -> "The dex inside this APK could not be decoded."
             // Policy refusals arrive as full sentences ("refusing to delete from the

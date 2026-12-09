@@ -190,7 +190,7 @@ class AgentToolExecutorTest {
 
     @Test
     fun `catalog exposes json schemas and a system prompt`() {
-        assertEquals(31, AgentToolCatalog.tools.size)
+        assertEquals(32, AgentToolCatalog.tools.size)
         AgentToolCatalog.tools.forEach { tool ->
             val schema = Json.parseToJsonElement(tool.parametersJson)
             assertTrue(schema.toString().contains("object"))
@@ -623,5 +623,35 @@ class AgentToolExecutorTest {
         assertFalse("a write that cannot arrive whole is refused", write.ok)
         assertTrue(write.output, write.output.contains("append_file"))
         assertFalse("nothing half-written on disk", workspace.files.containsKey("big.txt"))
+    }
+
+    @Test
+    fun `pdf_pages cuts a workspace pdf and writes the result as a pdf`() = runTest {
+        workspace.binaries["pdf/report.pdf"] = com.personalaiagent.core.buildPdfFixture(pages = 3)
+
+        val result = executor.execute(
+            call(AgentToolCatalog.PDF_PAGES, """{"path":"pdf/report.pdf","pages":"2-3"}"""),
+        )
+
+        assertTrue(result.output, result.ok)
+        val written = workspace.binaries["pdf/report-cut.pdf"]
+        assertTrue("the cut file was written", written != null)
+        assertEquals(2, com.personalaiagent.core.PdfPages.pageCount(written!!))
+        val text = String(written, Charsets.ISO_8859_1)
+        assertTrue(text.contains("(Page 2 hello)"))
+        assertTrue(!text.contains("(Page 1 hello)"))
+    }
+
+    @Test
+    fun `pdf_pages explains an encrypted pdf instead of pretending`() = runTest {
+        workspace.binaries["pdf/locked.pdf"] =
+            com.personalaiagent.core.buildPdfFixture(pages = 2, encrypted = true)
+
+        val result = executor.execute(
+            call(AgentToolCatalog.PDF_PAGES, """{"path":"pdf/locked.pdf","pages":"1"}"""),
+        )
+
+        assertFalse(result.ok)
+        assertTrue(result.output, result.output.contains("encrypted"))
     }
 }

@@ -4,6 +4,8 @@ import com.personalaiagent.core.AppConstants
 import com.personalaiagent.core.PdfMarkdown
 import com.personalaiagent.platform.PdfWriter
 import com.personalaiagent.core.AppError
+import com.personalaiagent.core.PdfPages
+import com.personalaiagent.core.PdfPagesException
 import com.personalaiagent.core.Outcome
 import com.personalaiagent.core.SafPaths
 import com.personalaiagent.core.WorkspacePaths
@@ -42,6 +44,7 @@ object AgentToolCatalog {
     const val OPEN_URL = "open_url"
     const val GENERATE_IMAGE = "generate_image"
     const val EXPORT_PDF = "export_pdf"
+    const val PDF_PAGES = "pdf_pages"
 
     // Code-agent tools. The old file tools stay accepted; these are the ones the
     // model is told about, because they cover the workflow of a real agent:
@@ -147,6 +150,22 @@ object AgentToolCatalog {
                   "source_path":{"type":"string","description":"Or a workspace text file to convert"},
                   "title":{"type":"string","description":"Optional title printed at the top"}
                 },"required":["path"]}
+            """.trimIndent(),
+        ),
+        AgentTool(
+            name = PDF_PAGES,
+            description = "Cut pages out of a PDF, or merge a second PDF into the cut, and save a " +
+                "new file. Pages stay pages: text is still selectable and searchable, fonts and " +
+                "images come along, and compressed streams are copied as they are. Ranges are " +
+                "\"1-3, 5\" or \"even\" / \"odd\". Encrypted PDFs are refused — say so instead of " +
+                "inventing pages.",
+            parametersJson = """
+                {"type":"object","properties":{
+                  "path":{"type":"string","description":"Workspace path of the PDF to cut"},
+                  "pages":{"type":"string","description":"Pages to keep: 1-3, 5, even, odd"},
+                  "out":{"type":"string","description":"Where to save it (default: <name>-cut.pdf)"},
+                  "merge":{"type":"string","description":"Optional second PDF; all of its pages are appended"}
+                },"required":["path","pages"]}
             """.trimIndent(),
         ),
         AgentTool(
@@ -572,6 +591,7 @@ class AgentToolExecutor @Inject constructor(
                 apkSign(path = safe, out = argumentString(args, "out"))
             }
             AgentToolCatalog.APK_INSTALL -> withPath(argumentString(args, "path")) { apkInstall(it) }
+            AgentToolCatalog.PDF_PAGES -> pdfPages(args)
             AgentToolCatalog.APK_SMALI -> withPath(argumentString(args, "path")) { safe ->
                 apkSmali(
                     path = safe,
@@ -686,6 +706,61 @@ class AgentToolExecutor @Inject constructor(
         return "$path is a binary file (.$extension): read_file only returns text. " +
             "Use list_files or glob to inspect it, or tell the user plainly that this file has to be " +
             "opened on a computer."
+    }
+
+    /**
+     * Cuts or merges PDFs with [PdfPages].
+     *
+     * The tool never renders pages: the bytes go straight into the page copier, so
+     * what comes out is the same document minus the pages the user did not want.
+     */
+    private suspend fun pdfPages(args: JsonObject): Outcome<String> {
+        val path = WorkspacePaths.normalize(argumentString(args, "path"))
+            ?: return Outcome.Failure(AppError.InvalidInput("path"))
+        val source = when (val read = workspace.readBytes(path)) {
+            is Outcome.Failure -> return read
+            is Outcome.Success -> read.value
+        }
+        val mergePath = argumentString(args, "merge").takeIf { it.isNotBlank() }?.let {
+            WorkspacePaths.normalize(it) ?: return Outcome.Failure(AppError.InvalidInput("path"))
+        }
+        val second = mergePath?.let { merge ->
+            when (val read = workspace.readBytes(merge)) {
+                is Outcome.Failure -> return read
+                is Outcome.Success -> read.value
+            }
+        }
+        return try {
+            val pageCount = PdfPages.pageCount(source)
+            val selection = PdfPages.parseSelection(argumentString(args, "pages"), pageCount)
+                ?: return Outcome.Failure(AppError.InvalidInput("pdf_range"))
+            val parts = mutableListOf(PdfPages.Part(source, selection))
+            if (second != null) {
+                parts += PdfPages.Part(second, (1..PdfPages.pageCount(second)).toList())
+            }
+            val cut = PdfPages.merge(parts)
+            val out = WorkspacePaths.normalize(
+                argumentString(args, "out").ifBlank { path.substringBeforeLast('.') + "-cut.pdf" },
+            ) ?: return Outcome.Failure(AppError.InvalidInput("path"))
+            when (val written = workspace.writeBytes(out, cut.bytes, "application/pdf")) {
+                is Outcome.Failure -> written
+                is Outcome.Success -> Outcome.Success(
+                    "Wrote $out: ${cut.pageCount} page(s) from a $pageCount-page file " +
+                        "(kept ${PdfPages.formatSelection(selection)}). Text is preserved, not " +
+                        "rasterised.",
+                )
+            }
+        } catch (error: PdfPagesException) {
+            Outcome.Failure(AppError.InvalidInput(pdfReason(error.reason)))
+        }
+    }
+
+    private fun pdfReason(reason: String): String = when (reason) {
+        "encrypted" -> "pdf_encrypted"
+        "not_pdf" -> "not_a_pdf"
+        "page_out_of_range", "no_pages" -> "pdf_range"
+        "too_large" -> "pdf_too_large"
+        else -> "pdf_failed"
     }
 
     private suspend fun writeFile(path: String, content: String, append: Boolean): Outcome<String> {
@@ -1476,6 +1551,13 @@ class AgentToolExecutor @Inject constructor(
             "sign_failed" -> "Signing failed. The APK may be corrupt or use an unsupported compression."
             "key_failed" -> "Could not create the signing key on this device."
             "install_failed" -> "The system installer could not be opened."
+            "pdf_encrypted" ->
+                "That PDF is encrypted, so its pages cannot be copied. Ask the user for an " +
+                    "unlocked copy instead of pretending the cut worked."
+            "not_a_pdf" -> "That file is not a readable PDF."
+            "pdf_range" -> "That page range is outside the file, or empty. Re-read the page count."
+            "pdf_too_large" -> "That PDF is larger than 25 MB, more than one cut can carry."
+            "pdf_failed" -> "That PDF could not be read; it may be damaged."
             "content_too_large" ->
                 "That content is larger than one write may carry. Split the file: write the first " +
                     "part, then append the rest with append_file."

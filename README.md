@@ -183,6 +183,7 @@ docs/PHASE21.md                          resources.arsc and dex class summaries:
 docs/PHASE22.md                          a new APK on the phone: resource patch, zip repack, v2/v3 signing, installer
 docs/PHASE23.md                          the whole Dalvik opcode table, and a class disassembled to smali
 docs/PHASE24.md                          complete answers after a length cut, one model per team, whole-file writes, flashcards & sandbox
+docs/PHASE25.md                          cutting PDF pages as pages (text stays text), Generated tags, Ask AI from the browser
 ```
 
 ## Security model (summary)
@@ -343,3 +344,14 @@ endpoint, key and model: one environment, one understanding, one key. The provid
 measured round trip, the workspace browser groups a folder by kind with live counts, and a flashcard
 studio studies `flashcards/*.json` decks (again / good / easy, CSV export) next to an HTML sandbox whose
 web view has the network switched off.
+
+[`docs/PHASE25.md`](docs/PHASE25.md) cuts PDF pages **as pages**. Instead of rendering each page to a
+bitmap and pasting the bitmaps into a new file, the PDF is parsed into objects, the page tree is walked,
+and each chosen page is carried over with everything it references — content streams, fonts, images — into
+a new document with a real cross-reference table. Text stays selectable and searchable, compressed streams
+are copied byte for byte, inherited `MediaBox`/`Resources` are written onto each page, and encrypted files
+are refused with a reason instead of being half-cut. PDF Studio (Settings) picks a file, ticks pages,
+offers `1-3` / even / odd, merges a second file, saves to `pdf/`, and extracts the text layer next to it.
+The workspace browser now labels files this app wrote with a **Generated** tag (read from the checkpoint
+store, not guessed from timestamps) and hands any file to the chat with one tap — filling the composer,
+never sending on its own.

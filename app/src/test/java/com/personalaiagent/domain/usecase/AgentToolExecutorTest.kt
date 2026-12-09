@@ -190,7 +190,7 @@ class AgentToolExecutorTest {
 
     @Test
     fun `catalog exposes json schemas and a system prompt`() {
-        assertEquals(30, AgentToolCatalog.tools.size)
+        assertEquals(31, AgentToolCatalog.tools.size)
         AgentToolCatalog.tools.forEach { tool ->
             val schema = Json.parseToJsonElement(tool.parametersJson)
             assertTrue(schema.toString().contains("object"))
@@ -499,6 +499,18 @@ class AgentToolExecutorTest {
         )
         assertTrue(search.ok)
         assertTrue(search.output, search.output.contains("https://api.example.com/v1/notes"))
+    }
+
+    @Test
+    fun `apk_smali disassembles a class from the workspace`() = runTest {
+        workspace.binaries["app.apk"] = javaClass.getResourceAsStream("/fixtures/mini.apk")!!
+            .use { it.readBytes() }
+        val result = executor.execute(
+            call(AgentToolCatalog.APK_SMALI, """{"path":"app.apk","class":"MainActivity"}"""),
+        )
+        assertTrue(result.output, result.ok)
+        assertTrue(result.output, result.output.contains(".class public Lcom/example/mini/MainActivity;"))
+        assertTrue(result.output, result.output.contains("const-string v0, \"https://api.example.com/v1/notes\""))
     }
 
     @Test

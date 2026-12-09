@@ -67,6 +67,7 @@ object AgentToolCatalog {
     const val APK_PATCH = "apk_patch"
     const val APK_SIGN = "apk_sign"
     const val APK_INSTALL = "apk_install"
+    const val APK_SMALI = "apk_smali"
 
     val tools: List<AgentTool> = listOf(
         AgentTool(
@@ -387,6 +388,19 @@ object AgentToolCatalog {
             """.trimIndent(),
         ),
         AgentTool(
+            name = APK_SMALI,
+            description = "Disassemble one class of an APK to smali: .class/.super/.field/.method " +
+                "with one instruction per line, exactly as baksmali prints it. Read-only — this " +
+                "build has no assembler, so smali cannot be turned back into dex.",
+            parametersJson = """
+                {"type":"object","properties":{
+                  "path":{"type":"string","description":"Relative path of the .apk file"},
+                  "class":{"type":"string","description":"Class name, descriptor, or a fragment"},
+                  "limit":{"type":"integer","description":"Maximum instructions (default 800)"}
+                },"required":["path","class"]}
+            """.trimIndent(),
+        ),
+        AgentTool(
             name = REMEMBER,
             description = "Save a durable rule or preference into AURA.md in the workspace, so " +
                 "every future conversation follows it. Use it when the user states a lasting " +
@@ -440,6 +454,9 @@ object AgentToolCatalog {
           instead of promising a modification you cannot make.
         - apk_class summarises one class (superclass, fields, method signatures); apk_resources
           reads resources.arsc, so @string/app_name or a theme is shown as its real value.
+        - apk_smali disassembles a class to smali (one instruction per line). It is read-only:
+          there is no smali assembler here, so you cannot compile smali back into the APK. Do not
+          pretend an edit was compiled — say what you can do instead.
         - You can build a new APK from one on the phone: apk_patch replaces a text value in
           resources.arsc and repacks it, apk_sign signs it (v2/v3, fresh key), apk_install opens
           the system installer. What you cannot do: rewrite code (no smali assembly), and you
@@ -555,6 +572,13 @@ class AgentToolExecutor @Inject constructor(
                 apkSign(path = safe, out = argumentString(args, "out"))
             }
             AgentToolCatalog.APK_INSTALL -> withPath(argumentString(args, "path")) { apkInstall(it) }
+            AgentToolCatalog.APK_SMALI -> withPath(argumentString(args, "path")) { safe ->
+                apkSmali(
+                    path = safe,
+                    className = argumentString(args, "class"),
+                    limit = argumentInt(args, "limit", 800).coerceIn(1, 5_000),
+                )
+            }
             AgentToolCatalog.APK_CLASS -> withPath(argumentString(args, "path")) { safe ->
                 apkClass(path = safe, className = argumentString(args, "class"))
             }
@@ -1216,6 +1240,16 @@ class AgentToolExecutor @Inject constructor(
     }
 
     /** The APK facts as text the model can reason about, not a data dump. */
+    /** Disassembles one class to smali text (reading, not assembling). */
+    private suspend fun apkSmali(path: String, className: String, limit: Int): Outcome<String> {
+        if (className.isBlank()) return Outcome.Failure(AppError.InvalidInput("class"))
+        val bytes = when (val read = workspace.readBytes(path, AppConstants.MAX_APK_BYTES)) {
+            is Outcome.Failure -> return Outcome.Failure(read.error)
+            is Outcome.Success -> read.value
+        }
+        return SmaliDisassembler.apkClassSmali(bytes, className, limit)
+    }
+
     // ------------------------------------------------------- building a new APK
 
     /**
@@ -1412,6 +1446,8 @@ class AgentToolExecutor @Inject constructor(
             "sign_failed" -> "Signing failed. The APK may be corrupt or use an unsupported compression."
             "key_failed" -> "Could not create the signing key on this device."
             "install_failed" -> "The system installer could not be opened."
+            "not_a_dex" -> "That file has no readable dex inside it."
+            "dex_unreadable" -> "The dex inside this APK could not be decoded."
             // Policy refusals arrive as full sentences ("refusing to delete from the
             // filesystem root"); anything else is an argument we do not recognise.
             else -> if (error.reason.contains(' ')) {

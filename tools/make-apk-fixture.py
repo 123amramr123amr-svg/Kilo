@@ -273,6 +273,7 @@ def build_dex():
     strings = sorted(strings)
     types = sorted(types)
     string_index = {value: index for index, value in enumerate(strings)}
+    string_names = {index: value for value, index in string_index.items()}
     type_index = {value: index for index, value in enumerate(types)}
     proto_index = {key: index for index, key in enumerate(protos)}
 
@@ -323,6 +324,23 @@ def build_dex():
         if parameter:
             proto_parameters[(parameter, returns)] = type_list([type_index[parameter]])
 
+    # A couple of real methods with real bytecode, so the disassembler is tested
+    # against instructions and not against empty methods.
+    def code_item(registers, ins, units):
+        offset = data_off + len(data)
+        data.extend(struct.pack("<HHHHII", registers, ins, 0, 0, 0, len(units)))
+        for unit in units:
+            data.extend(struct.pack("<H", unit))
+        return offset
+
+    url_index = string_index["https://api.example.com/v1/notes"]
+    code_offsets = {
+        ("Lcom/example/mini/MainActivity;", "onCreate"):
+            code_item(3, 2, [0x001a, url_index, 0x000e]),      # const-string v0, "…"; return-void
+        ("Lcom/example/mini/data/ApiClient;", "fetchNotes"):
+            code_item(1, 1, [0x0012, 0x0011]),                  # const/4 v0, #0; return-object v0
+    }
+
     class_data_offsets = []
     for spec in CLASS_SPECS:
         class_data_offsets.append(data_off + len(data))
@@ -345,7 +363,10 @@ def build_dex():
             previous = index
         previous = 0
         for index in class_methods:
-            item += uleb(index - previous) + uleb(0x1) + uleb(0)  # no bytecode
+            _, _, name_index = methods[index]
+            method_name = string_names[name_index]
+            code_offset = code_offsets.get((spec["name"], method_name), 0)
+            item += uleb(index - previous) + uleb(0x1) + uleb(code_offset)
             previous = index
         data += item
 

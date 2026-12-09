@@ -94,16 +94,15 @@ object SigningKeys {
     }
 
     private fun lengthBytes(value: Int): ByteArray {
-        val out = ByteArrayOutputStream()
+        var count = 0
         var remaining = value
         while (remaining > 0) {
-            out.write(0) // placeholder, replaced below
+            count++
             remaining = remaining shr 8
         }
-        val size = out.size
-        val bytes = ByteArray(size)
+        val bytes = ByteArray(count)
         var rest = value
-        for (index in size - 1 downTo 0) {
+        for (index in count - 1 downTo 0) {
             bytes[index] = (rest and 0xff).toByte()
             rest = rest shr 8
         }

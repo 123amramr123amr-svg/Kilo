@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import com.personalaiagent.core.AppError
 import com.personalaiagent.core.Outcome
 import com.personalaiagent.domain.repository.AppInfo
 import com.personalaiagent.domain.repository.DeviceControl

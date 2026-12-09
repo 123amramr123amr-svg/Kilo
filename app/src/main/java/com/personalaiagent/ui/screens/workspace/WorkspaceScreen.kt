@@ -51,7 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +66,7 @@ import com.personalaiagent.core.FileKind
 import com.personalaiagent.core.FileKinds
 import com.personalaiagent.domain.model.WorkspaceEntry
 import com.personalaiagent.ui.components.BrandTopBar
+import com.personalaiagent.ui.components.ChoiceChip
 import com.personalaiagent.ui.components.ConfirmDialog
 import com.personalaiagent.ui.components.EmptyState
 import com.personalaiagent.ui.components.ErrorBanner

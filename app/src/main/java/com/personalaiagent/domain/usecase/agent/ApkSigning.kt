@@ -51,8 +51,8 @@ object SigningKeys {
         val name = sequence(setOf(sequence(oid(2, 5, 4, 3), utf8(alias))))
         val now = System.currentTimeMillis()
         val validity = sequence(
-            utcTime(now - DAY_MS),
-            utcTime(now + validityYears * 365L * DAY_MS),
+            time(now - DAY_MS),
+            time(now + validityYears * 365L * DAY_MS),
         )
         val serial = ByteArray(8).also { SecureRandom().nextBytes(it); it[0] = (it[0].toInt() and 0x7f).toByte() }
         val tbs = sequence(
@@ -141,10 +141,22 @@ object SigningKeys {
         return der(0x06, out.toByteArray())
     }
 
-    private fun utcTime(epochMillis: Long): ByteArray {
-        val format = SimpleDateFormat("yyMMddHHmmss'Z'", Locale.US)
+    /**
+     * X.509 time: UTCTime for 1950–2049, GeneralizedTime outside it.
+     *
+     * A certificate that runs to 2056 written as `yy=56` is read back as **1956**,
+     * which makes it expired — the exact bug that made every signature fail
+     * verification until the encoding switched by year.
+     */
+    private fun time(epochMillis: Long): ByteArray {
+        val calendar = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        calendar.timeInMillis = epochMillis
+        val year = calendar.get(java.util.Calendar.YEAR)
+        val pattern = if (year in 1950..2049) "yyMMddHHmmss'Z'" else "yyyyMMddHHmmss'Z'"
+        val format = SimpleDateFormat(pattern, Locale.US)
         format.timeZone = TimeZone.getTimeZone("UTC")
-        return der(0x17, format.format(Date(epochMillis)).toByteArray(Charsets.US_ASCII))
+        val tag = if (year in 1950..2049) 0x17 else 0x18
+        return der(tag, format.format(Date(epochMillis)).toByteArray(Charsets.US_ASCII))
     }
 
     private const val DAY_MS = 24L * 60L * 60L * 1000L

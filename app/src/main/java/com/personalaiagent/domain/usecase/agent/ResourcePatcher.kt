@@ -43,7 +43,7 @@ object ResourcePatcher {
         val rest = arsc.copyOfRange(poolStart + poolSize, arsc.size)
         val packageCount = u32(arsc, 8).coerceAtLeast(1)
         val table = ByteArrayOutputStream()
-        table.write(pack32(0x0002, 12, 12 + newPool.size + rest.size))
+        table.write(chunkHeader(0x0002, 12, 12 + newPool.size + rest.size))
         table.write(pack32(packageCount))
         table.write(newPool)
         table.write(rest)
@@ -83,9 +83,11 @@ object ResourcePatcher {
         bodySize += padding
 
         val out = ByteArrayOutputStream()
-        out.write(pack32(0x0001, headerSize, headerSize + bodySize))
-        out.write(pack32(strings.size, 0))
-        out.write(pack32(if (utf8) 0x100 else 0, stringsStart))
+        out.write(chunkHeader(0x0001, headerSize, headerSize + bodySize))
+        out.write(pack32(strings.size))
+        out.write(pack32(0))
+        out.write(pack32(if (utf8) 0x100 else 0))
+        out.write(pack32(stringsStart))
         out.write(pack32(0))
         offsets.forEach { out.write(pack32(it)) }
         out.write(data.toByteArray())
@@ -100,6 +102,15 @@ object ResourcePatcher {
         } else {
             out.write(length)
         }
+    }
+
+    /** ResChunk_header: u16 type, u16 header size, u32 chunk size. */
+    private fun chunkHeader(type: Int, headerSize: Int, size: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(type and 0xff); out.write((type shr 8) and 0xff)
+        out.write(headerSize and 0xff); out.write((headerSize shr 8) and 0xff)
+        out.write(pack32(size))
+        return out.toByteArray()
     }
 
     private fun pack32(vararg values: Int): ByteArray {

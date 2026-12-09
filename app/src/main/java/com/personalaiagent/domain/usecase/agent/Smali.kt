@@ -116,7 +116,7 @@ object SmaliDisassembler {
         val decoded = ArrayList<Decoded>()
         var pc = 0
         while (pc + 1 < bytes.size) {
-            val unit = tables.u16(pc)
+            val unit = u16At(bytes, pc)
             val opcode = unit and 0xff
             if (opcode == 0 && (unit ushr 8) != 0) {
                 val skip = payloadUnits(unit, bytes, pc)
@@ -378,7 +378,8 @@ internal class DexTables(private val bytes: ByteArray) {
             val base = offset + index * 32
             if (base + 32 > bytes.size) break
             val descriptor = type(u32(base)) ?: continue
-            val name = descriptor.removePrefix("L").removeSuffix(";").lowercase()
+            // A descriptor uses slashes, a query usually dots: compare in one form.
+            val name = descriptor.removePrefix("L").removeSuffix(";").replace('/', '.').lowercase()
             if (name == needle) return base
             if (partial == null && name.contains(needle)) partial = base
         }

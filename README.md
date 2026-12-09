@@ -181,6 +181,7 @@ docs/APK-AGENT-STUDY.md                  reading the user's APK Agent app and wh
 docs/PHASE21.md                          resources.arsc and dex class summaries: what a resource or a class really is
 docs/PHASE22.md                          a new APK on the phone: resource patch, zip repack, v2/v3 signing, installer
 docs/PHASE23.md                          the whole Dalvik opcode table, and a class disassembled to smali
+docs/PHASE24.md                          complete answers after a length cut, one model per team, whole-file writes, flashcards & sandbox
 ```
 
 ## Security model (summary)
@@ -330,3 +331,14 @@ and is written down as the next step.
 [`docs/PHASE23.md`](docs/PHASE23.md) adds the read half of code work: the full Dalvik opcode table and a
 disassembler that prints a class the way baksmali does (`apk_smali`, 31 tools). Assembling smali back
 into dex is the one piece still missing, and every description says so instead of implying otherwise.
+
+[`docs/PHASE24.md`](docs/PHASE24.md) is about the two things you reported. A provider that stops with
+`finish_reason = "length"` is now *known* to be a cut answer, so the reply continues up to 12 rounds —
+even when the visible text ends on a full stop — and every continuation reads its own stop reason, so a
+clean round ends the answer instead of looping. A write that cannot arrive whole is refused with a way
+forward (`append_file`), and a source file left with unclosed brackets is reported to the model in the
+tool result instead of failing to compile an hour later. Team mode runs every role on the first role's
+endpoint, key and model: one environment, one understanding, one key. The provider test now reports the
+measured round trip, the workspace browser groups a folder by kind with live counts, and a flashcard
+studio studies `flashcards/*.json` decks (again / good / easy, CSV export) next to an HTML sandbox whose
+web view has the network switched off.

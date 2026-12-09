@@ -41,7 +41,7 @@ sealed interface FlashcardsMessage {
  * Reads decks from the workspace and writes exports back to it.
  *
  * Nothing is cached in a database: the deck files are the truth, so a change the
- * agent makes to `flashcards/*.json` shows up on the next open or refresh.
+ * agent makes to `flashcards/NAME.json` shows up on the next open or refresh.
  */
 @HiltViewModel
 class FlashcardsViewModel @Inject constructor(

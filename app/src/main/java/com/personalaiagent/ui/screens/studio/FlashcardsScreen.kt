@@ -70,7 +70,7 @@ import com.personalaiagent.ui.theme.BrandSuccess
 import com.personalaiagent.ui.util.appErrorText
 
 /**
- * The study studio: decks read from `flashcards/*.json`, one card at a time.
+ * The study studio: decks read from `flashcards/NAME.json`, one card at a time.
  *
  * The card shows its question, an optional hint, and the answer only after a tap —
  * because the point of a card is the moment before you turn it over. Ratings

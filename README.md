@@ -27,8 +27,8 @@ The APK is rebuilt and re-published by CI on every push to this branch. It is a
 **debug-signed** build and it contains **no API keys** — you add your own provider key
 inside the app, where it is encrypted with the Android Keystore.
 
-Verified in CI: build **success**, unit tests **362/362 passing**
-(run [`48373265325`](https://github.com/123amramr123amr-svg/Kilo/actions/runs/48373265325)).
+Verified in CI: build **success**, unit tests **374/374 passing**
+(run [`48397726140`](https://github.com/123amramr123amr-svg/Kilo/actions/runs/48397726140)).
 [`docs/VERIFICATION.md`](docs/VERIFICATION.md) keeps the phase-1 log.
 
 ## Feature highlights
@@ -354,4 +354,5 @@ are refused with a reason instead of being half-cut. PDF Studio (Settings) picks
 offers `1-3` / even / odd, merges a second file, saves to `pdf/`, and extracts the text layer next to it.
 The workspace browser now labels files this app wrote with a **Generated** tag (read from the checkpoint
 store, not guessed from timestamps) and hands any file to the chat with one tap — filling the composer,
-never sending on its own.
+never sending on its own. The same cutter is a tool (`pdf_pages`, 32 tools), so "cut pages 2-4 of
+report.pdf" is a sentence you can send, not a menu you have to find.

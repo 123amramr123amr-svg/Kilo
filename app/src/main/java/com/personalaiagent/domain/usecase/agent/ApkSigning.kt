@@ -199,16 +199,29 @@ object ApkSignerTool {
     }
 
     /** True when the APK carries a signature the platform would accept. */
-    fun verify(apk: ByteArray): Boolean {
+    fun verify(apk: ByteArray): Boolean = verifyReport(apk) == VERIFIED
+
+    /**
+     * The verifier's own words, so a failure says *which* check failed instead of
+     * "not verified" — the difference between a bad digest and a bad certificate.
+     */
+    fun verifyReport(apk: ByteArray): String {
         var file: File? = null
         return try {
             file = File.createTempFile("kilo-verify", ".apk")
             file.writeBytes(apk)
-            ApkVerifier.Builder(file).build().verify().isVerified
+            val result = ApkVerifier.Builder(file).build().verify()
+            if (result.isVerified) {
+                VERIFIED
+            } else {
+                result.errors.joinToString("; ") { it.toString() }.ifEmpty { "unverified" }
+            }
         } catch (error: Exception) {
-            false
+            error::class.java.simpleName + ": " + (error.message ?: "")
         } finally {
             file?.delete()
         }
     }
+
+    private const val VERIFIED = "verified"
 }

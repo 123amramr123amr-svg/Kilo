@@ -93,7 +93,10 @@ class ApkStudioTest {
         val signed = ApkSignerTool.sign(unsigned, key)
         assertTrue("signing: $signed", signed is Outcome.Success)
         val bytes = (signed as Outcome.Success).value
-        assertTrue("the signature must verify", ApkSignerTool.verify(bytes))
+        assertTrue(
+            "the signature must verify: ${ApkSignerTool.verifyReport(bytes)}",
+            ApkSignerTool.verify(bytes),
+        )
         assertTrue("the signature block must be there", bytes.size > unsigned.size)
     }
 

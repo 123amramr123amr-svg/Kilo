@@ -1317,11 +1317,13 @@ class AgentToolExecutor @Inject constructor(
         }
         val written = workspace.writeBytes(out, signed, "application/vnd.android.package-archive")
         if (written is Outcome.Failure) return written
-        val verified = ApkSignerTool.verify(signed)
+        val verification = ApkSignerTool.verifyReport(signed)
         return Outcome.Success(
             buildString {
                 append("Signed ").append(out).append(" · ").append(humanSize(signed.size.toLong()))
-                append(" · v2/v3 · ").append(if (verified) "signature verified" else "signature NOT verified")
+                append(" · v2/v3 · ").append(
+                    if (verification == "verified") "signature verified" else "signature NOT verified ($verification)",
+                )
                 append('\n')
                 append("certificate: CN=").append(key.alias).append(" · SHA-256 ").append(key.fingerprint)
                 append('\n')

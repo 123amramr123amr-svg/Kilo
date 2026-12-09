@@ -21,4 +21,14 @@ interface DeviceControl {
     suspend fun webSearch(query: String): Outcome<String>
 
     suspend fun shareText(text: String): Outcome<String>
+
+    /**
+     * Hands an APK to the system installer.
+     *
+     * The app never installs silently: it writes the file to its own cache, grants
+     * a one-shot read URI and opens the platform installer, so the person still
+     * sees the package name and permissions and presses install. `REQUEST_INSTALL_PACKAGES`
+     * only allows that screen to appear.
+     */
+    suspend fun installApk(bytes: ByteArray, fileName: String): Outcome<String>
 }

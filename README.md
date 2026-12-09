@@ -179,6 +179,7 @@ docs/PHASE19.md                          no step ceiling, a resumed stream after
 docs/PHASE20.md                          reading an APK on the phone: binary manifest, entries, classes, strings
 docs/APK-AGENT-STUDY.md                  reading the user's APK Agent app and what was (and was not) merged
 docs/PHASE21.md                          resources.arsc and dex class summaries: what a resource or a class really is
+docs/PHASE22.md                          a new APK on the phone: resource patch, zip repack, v2/v3 signing, installer
 ```
 
 ## Security model (summary)
@@ -318,3 +319,9 @@ records how the 63 MB APK was read and what exactly was and was not merged.
 into resolved values (`@string/app_name` → `Mini App`, a theme → `Theme.Mini`) and a `DexFile` reader
 builds class summaries — superclass, fields, method signatures — from the dex class table. `apk_class`
 and `apk_resources` expose them (27 tools). Bytecode is still not disassembled, and the report says so.
+
+[`docs/PHASE22.md`](docs/PHASE22.md) turns reading into producing: `apk_patch` edits a text resource and
+repacks the zip, `apk_sign` signs with APK Signature Scheme v2/v3 through `apksig` (with an X.509
+certificate written as DER in the app itself), and `apk_install` hands the result to the system
+installer — a visible install, never a silent one. 30 tools. Editing code (smali → dex) is not claimed
+and is written down as the next step.

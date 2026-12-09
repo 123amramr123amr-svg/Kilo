@@ -40,6 +40,11 @@ class FakeDeviceControl(
         return Outcome.Success("Searched for \"$query\"")
     }
 
+    override suspend fun installApk(bytes: ByteArray, fileName: String): Outcome<String> {
+        actions += "install:$fileName:${bytes.size}"
+        return Outcome.Success("Opened the system installer for $fileName")
+    }
+
     override suspend fun shareText(text: String): Outcome<String> {
         actions += "share:$text"
         return Outcome.Success("Shared")

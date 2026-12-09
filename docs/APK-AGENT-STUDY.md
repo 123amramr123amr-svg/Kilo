@@ -58,6 +58,8 @@
 4. Fixture حقيقي (`mini.apk`) + مولّد ليه (`tools/make-apk-fixture.py`) + 10 اختبارات.
 5. **المرحلة 21:** `ArscParser` (جدول الموارد) و`DexFile` (ملخص كلاس: الحقول والدوال) + أداتين
    `apk_class` و`apk_resources` — يعني اللي كان بيعمله `class_summary` و`BinaryXml` عندك، بس قراءة.
+6. **المرحلة 22:** `apk_patch` (تعديل مورد + إعادة بناء zip) و`apk_sign` (v2/v3 عبر `apksig`)
+   و`apk_install` (مُثبِّت النظام) — يعني بقى بيطلّع APK جديد قابل للتثبيت، وده قلب برنامجك.
 
 ## اللي **ما** اتعملش، وليه
 

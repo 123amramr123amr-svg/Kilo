@@ -164,7 +164,7 @@ object ArscParser {
         }
     }
 
-    private fun readPool(bytes: ByteArray, start: Int, knownHeaderSize: Int): List<String> {
+    internal fun readPool(bytes: ByteArray, start: Int, knownHeaderSize: Int): List<String> {
         if (start + 28 > bytes.size) return emptyList()
         val headerSize = if (knownHeaderSize > 0) knownHeaderSize else u16(bytes, start + 2)
         val count = u32(bytes, start + 8)

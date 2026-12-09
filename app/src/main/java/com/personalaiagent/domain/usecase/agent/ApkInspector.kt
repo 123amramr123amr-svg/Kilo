@@ -105,7 +105,8 @@ object ApkInspector {
                     classes = classes.toList(),
                     abis = abis.toList(),
                     dexCount = dexCount,
-                    signed = signed || entries.any { it.name == "META-INF/CERT.RSA" },
+                    signed = signed || entries.any { it.name == "META-INF/CERT.RSA" } ||
+                        hasSigningBlock(bytes),
                     resources = resources,
                 ),
             )
@@ -147,6 +148,27 @@ object ApkInspector {
             }
             Outcome.Success(hits.toList())
         }.getOrElse { Outcome.Failure(AppError.Unknown("apk_unreadable")) }
+    }
+
+    /**
+     * True when the APK carries an APK Signing Block, which is where v2 and v3
+     * signatures live — outside the zip entries, so the v1 file scan misses them.
+     */
+    fun hasSigningBlock(bytes: ByteArray): Boolean {
+        val magic = SIGNING_BLOCK_MAGIC
+        var position = (bytes.size - SCAN_WINDOW).coerceAtLeast(0)
+        while (position + magic.size <= bytes.size) {
+            var matches = true
+            for (index in magic.indices) {
+                if (bytes[position + index] != magic[index]) {
+                    matches = false
+                    break
+                }
+            }
+            if (matches) return true
+            position++
+        }
+        return false
     }
 
     /** Every class a dex records in its class table, across all dex files. */
@@ -326,6 +348,8 @@ object ApkInspector {
     private const val MAX_SEARCH_BYTES = 16 * 1024 * 1024
     private const val MAX_CLASS_NAME = 200
     private const val MAX_STRINGS_SCANNED = 20_000
+    private const val SCAN_WINDOW = 256 * 1024
+    private val SIGNING_BLOCK_MAGIC = "APK Sig Block 42".toByteArray(Charsets.US_ASCII)
 }
 
 /** One element of a binary XML document with its attributes as text. */

@@ -64,6 +64,9 @@ object AgentToolCatalog {
     const val APK_SEARCH = "apk_search"
     const val APK_CLASS = "apk_class"
     const val APK_RESOURCES = "apk_resources"
+    const val APK_PATCH = "apk_patch"
+    const val APK_SIGN = "apk_sign"
+    const val APK_INSTALL = "apk_install"
 
     val tools: List<AgentTool> = listOf(
         AgentTool(
@@ -349,6 +352,41 @@ object AgentToolCatalog {
             """.trimIndent(),
         ),
         AgentTool(
+            name = APK_PATCH,
+            description = "Edit an APK: replace a text value in resources.arsc, repack the zip and " +
+                "write a new .apk into the workspace. The result is unsigned — call apk_sign next. " +
+                "This changes resources, not code.",
+            parametersJson = """
+                {"type":"object","properties":{
+                  "path":{"type":"string","description":"APK to read"},
+                  "out":{"type":"string","description":"Where to write the new .apk"},
+                  "from":{"type":"string","description":"Existing text to replace (exact)"},
+                  "to":{"type":"string","description":"New text"}
+                },"required":["path","out","from","to"]}
+            """.trimIndent(),
+        ),
+        AgentTool(
+            name = APK_SIGN,
+            description = "Sign an APK with a fresh RSA key (APK Signature Scheme v2 and v3) and " +
+                "write the signed file into the workspace. Reports the certificate fingerprint.",
+            parametersJson = """
+                {"type":"object","properties":{
+                  "path":{"type":"string","description":"APK to sign"},
+                  "out":{"type":"string","description":"Where to write the signed .apk"}
+                },"required":["path","out"]}
+            """.trimIndent(),
+        ),
+        AgentTool(
+            name = APK_INSTALL,
+            description = "Hand a signed APK to the system installer. The person still sees the " +
+                "package name and permissions and presses install; nothing is installed silently.",
+            parametersJson = """
+                {"type":"object","properties":{
+                  "path":{"type":"string","description":"Signed .apk in the workspace"}
+                },"required":["path"]}
+            """.trimIndent(),
+        ),
+        AgentTool(
             name = REMEMBER,
             description = "Save a durable rule or preference into AURA.md in the workspace, so " +
                 "every future conversation follows it. Use it when the user states a lasting " +
@@ -402,6 +440,11 @@ object AgentToolCatalog {
           instead of promising a modification you cannot make.
         - apk_class summarises one class (superclass, fields, method signatures); apk_resources
           reads resources.arsc, so @string/app_name or a theme is shown as its real value.
+        - You can build a new APK from one on the phone: apk_patch replaces a text value in
+          resources.arsc and repacks it, apk_sign signs it (v2/v3, fresh key), apk_install opens
+          the system installer. What you cannot do: rewrite code (no smali assembly), and you
+          must never claim you did. An APK that is already installed cannot be replaced by a
+          build signed with a different key — say that instead of letting the install fail.
         - Answer in the language the user writes in.
         - When the task is done, summarise briefly what changed and list the paths.
 
@@ -500,6 +543,18 @@ class AgentToolExecutor @Inject constructor(
                     limit = argumentInt(args, "limit", 80).coerceIn(1, 500),
                 )
             }
+            AgentToolCatalog.APK_PATCH -> withPath(argumentString(args, "path")) { safe ->
+                apkPatch(
+                    path = safe,
+                    out = argumentString(args, "out"),
+                    from = argumentString(args, "from"),
+                    to = argumentString(args, "to"),
+                )
+            }
+            AgentToolCatalog.APK_SIGN -> withPath(argumentString(args, "path")) { safe ->
+                apkSign(path = safe, out = argumentString(args, "out"))
+            }
+            AgentToolCatalog.APK_INSTALL -> withPath(argumentString(args, "path")) { apkInstall(it) }
             AgentToolCatalog.APK_CLASS -> withPath(argumentString(args, "path")) { safe ->
                 apkClass(path = safe, className = argumentString(args, "class"))
             }
@@ -1161,6 +1216,97 @@ class AgentToolExecutor @Inject constructor(
     }
 
     /** The APK facts as text the model can reason about, not a data dump. */
+    // ------------------------------------------------------- building a new APK
+
+    /**
+     * Produces a new APK: one text value replaced in `resources.arsc`, the zip
+     * repacked, the old signature dropped.
+     *
+     * What it changes is stated in the tool description and in the result: resource
+     * text, not code. Saying "patched the app" for a text swap would be the kind of
+     * claim this project does not make.
+     */
+    private suspend fun apkPatch(path: String, out: String, from: String, to: String): Outcome<String> {
+        if (from.isBlank()) return Outcome.Failure(AppError.InvalidInput("from"))
+        if (out.isBlank()) return Outcome.Failure(AppError.InvalidInput("path"))
+        val bytes = when (val read = workspace.readBytes(path, AppConstants.MAX_APK_BYTES)) {
+            is Outcome.Failure -> return Outcome.Failure(read.error)
+            is Outcome.Success -> read.value
+        }
+        val archive = when (val opened = ApkArchiveReader.read(bytes)) {
+            is Outcome.Failure -> return Outcome.Failure(opened.error)
+            is Outcome.Success -> opened.value
+        }
+        val table = archive.get("resources.arsc")
+            ?: return Outcome.Failure(AppError.InvalidInput("no_resources"))
+        val patched = when (val result = ResourcePatcher.replaceValue(table, from, to)) {
+            is Outcome.Failure -> return Outcome.Failure(result.error)
+            is Outcome.Success -> result.value
+        }
+        val rebuilt = archive
+            .replace("resources.arsc", patched)
+            .withoutOldSignature()
+            .toBytes()
+        val written = workspace.writeBytes(out, rebuilt, "application/vnd.android.package-archive")
+        if (written is Outcome.Failure) return written
+        return Outcome.Success(
+            buildString {
+                append("Wrote ").append(out).append(" · ").append(humanSize(rebuilt.size.toLong()))
+                append(" · ").append(archive.entries.size).append(" entries\n")
+                append("Changed: \"").append(from).append("\" → \"").append(to).append("\" ")
+                append("in resources.arsc\n")
+                append("Unsigned (the old signature was removed). Call apk_sign on ").append(out)
+                append(" to make it installable.")
+            },
+        )
+    }
+
+    /** Signs an APK with a fresh key and says so plainly, fingerprint included. */
+    private suspend fun apkSign(path: String, out: String): Outcome<String> {
+        if (out.isBlank()) return Outcome.Failure(AppError.InvalidInput("path"))
+        val bytes = when (val read = workspace.readBytes(path, AppConstants.MAX_APK_BYTES)) {
+            is Outcome.Failure -> return Outcome.Failure(read.error)
+            is Outcome.Success -> read.value
+        }
+        val archive = when (val opened = ApkArchiveReader.read(bytes)) {
+            is Outcome.Failure -> return Outcome.Failure(opened.error)
+            is Outcome.Success -> opened.value
+        }
+        val key = when (val created = SigningKeys.create()) {
+            is Outcome.Failure -> return Outcome.Failure(created.error)
+            is Outcome.Success -> created.value
+        }
+        val unsigned = archive.withoutOldSignature().toBytes()
+        val signed = when (val result = ApkSignerTool.sign(unsigned, key)) {
+            is Outcome.Failure -> return Outcome.Failure(result.error)
+            is Outcome.Success -> result.value
+        }
+        val written = workspace.writeBytes(out, signed, "application/vnd.android.package-archive")
+        if (written is Outcome.Failure) return written
+        val verified = ApkSignerTool.verify(signed)
+        return Outcome.Success(
+            buildString {
+                append("Signed ").append(out).append(" · ").append(humanSize(signed.size.toLong()))
+                append(" · v2/v3 · ").append(if (verified) "signature verified" else "signature NOT verified")
+                append('\n')
+                append("certificate: CN=").append(key.alias).append(" · SHA-256 ").append(key.fingerprint)
+                append('\n')
+                append("This is a fresh key: the result is a *different* app identity, so it installs ")
+                append("next to the original, not as an update of it.")
+            },
+        )
+    }
+
+    /** Opens the platform installer; a silent install is deliberately not possible. */
+    private suspend fun apkInstall(path: String): Outcome<String> {
+        val bytes = when (val read = workspace.readBytes(path, AppConstants.MAX_APK_BYTES)) {
+            is Outcome.Failure -> return Outcome.Failure(read.error)
+            is Outcome.Success -> read.value
+        }
+        if (!ApkSignerTool.verify(bytes)) return Outcome.Failure(AppError.InvalidInput("not_signed"))
+        return device.installApk(bytes, path.substringAfterLast('/'))
+    }
+
     private fun ApkSnapshot.resolved(reference: String?): String? {
         if (reference.isNullOrBlank()) return null
         val entry = resources?.resolve(reference) ?: return reference
@@ -1254,6 +1400,18 @@ class AgentToolExecutor @Inject constructor(
                 "No such class in this APK. Use apk_search to find the right name first."
             "no_resources" ->
                 "This APK has no resources.arsc (it may be a library or an obfuscated stub)."
+            "from" -> "No text was given to replace. Pass the exact text from apk_resources."
+            "value_not_found" ->
+                "No resource in this APK has that exact text. Use apk_resources to see the real values."
+            "styled_pool_unsupported" ->
+                "This APK's string pool carries style spans; rewriting it would lose formatting, " +
+                    "so the edit was refused."
+            "patch_invalid" -> "The edited resource table would not parse, so nothing was written."
+            "apk_too_large" -> "That APK is too large to rewrite on the phone (over 128 MB unpacked)."
+            "not_signed" -> "That APK is not signed, so the installer would reject it. Run apk_sign first."
+            "sign_failed" -> "Signing failed. The APK may be corrupt or use an unsupported compression."
+            "key_failed" -> "Could not create the signing key on this device."
+            "install_failed" -> "The system installer could not be opened."
             // Policy refusals arrive as full sentences ("refusing to delete from the
             // filesystem root"); anything else is an argument we do not recognise.
             else -> if (error.reason.contains(' ')) {

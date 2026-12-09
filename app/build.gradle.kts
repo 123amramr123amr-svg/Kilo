@@ -99,6 +99,8 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    // The same library `apksigner` is built on: v2/v3 APK signing without a JDK.
+    implementation(libs.apksig)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

@@ -77,6 +77,7 @@ class FakeWorkspaceRepository(
     override suspend fun writeBytes(path: String, bytes: ByteArray, mimeType: String): Outcome<WorkspaceEntry> {
         if (workspace == null) return Outcome.Failure(com.personalaiagent.core.AppError.NoWorkspace)
         files[path] = "<binary ${bytes.size} bytes>"
+        binaries[path] = bytes.copyOf()
         return Outcome.Success(
             WorkspaceEntry(path.substringAfterLast('/'), path, isDirectory = false, size = bytes.size.toLong(), lastModified = 0),
         )

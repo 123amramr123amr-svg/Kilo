@@ -20,7 +20,8 @@ import org.junit.Test
 class AgentToolExecutorTest {
 
     private val workspace = FakeWorkspaceRepository()
-    private val executor = testExecutor(workspace = workspace)
+    private val device = FakeDeviceControl()
+    private val executor = testExecutor(workspace = workspace, device = device)
 
     private fun call(name: String, args: String) = ToolCall(id = "call-1", name = name, arguments = args)
 
@@ -189,7 +190,7 @@ class AgentToolExecutorTest {
 
     @Test
     fun `catalog exposes json schemas and a system prompt`() {
-        assertEquals(27, AgentToolCatalog.tools.size)
+        assertEquals(30, AgentToolCatalog.tools.size)
         AgentToolCatalog.tools.forEach { tool ->
             val schema = Json.parseToJsonElement(tool.parametersJson)
             assertTrue(schema.toString().contains("object"))
@@ -498,6 +499,44 @@ class AgentToolExecutorTest {
         )
         assertTrue(search.ok)
         assertTrue(search.output, search.output.contains("https://api.example.com/v1/notes"))
+    }
+
+    @Test
+    fun `an apk is patched, signed and handed to the installer`() = runTest {
+        workspace.binaries["app.apk"] = javaClass.getResourceAsStream("/fixtures/mini.apk")!!
+            .use { it.readBytes() }
+
+        val patched = executor.execute(
+            call(
+                AgentToolCatalog.APK_PATCH,
+                """{"path":"app.apk","out":"new.apk","from":"Mini App","to":"Kilo Studio"}""",
+            ),
+        )
+        assertTrue(patched.output, patched.ok)
+        assertTrue(patched.output, patched.output.contains("Unsigned"))
+
+        // The new APK reads back from the workspace with the new label.
+        val info = executor.execute(call(AgentToolCatalog.APK_INFO, """{"path":"new.apk"}"""))
+        assertTrue(info.output, info.output.contains("label: Kilo Studio (string/app_name)"))
+
+        val signed = executor.execute(
+            call(AgentToolCatalog.APK_SIGN, """{"path":"new.apk","out":"signed.apk"}"""),
+        )
+        assertTrue(signed.output, signed.ok)
+        assertTrue(signed.output, signed.output.contains("signature verified"))
+
+        val installed = executor.execute(call(AgentToolCatalog.APK_INSTALL, """{"path":"signed.apk"}"""))
+        assertTrue(installed.output, installed.ok)
+        assertTrue(device.actions.any { it.startsWith("install:signed.apk:") })
+    }
+
+    @Test
+    fun `an unsigned apk is refused by the installer, not by the platform`() = runTest {
+        workspace.binaries["raw.apk"] = javaClass.getResourceAsStream("/fixtures/mini.apk")!!
+            .use { it.readBytes() }
+        val result = executor.execute(call(AgentToolCatalog.APK_INSTALL, """{"path":"raw.apk"}"""))
+        assertFalse(result.ok)
+        assertTrue(result.output, result.output.contains("apk_sign"))
     }
 
     @Test

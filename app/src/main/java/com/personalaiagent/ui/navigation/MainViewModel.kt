@@ -22,7 +22,7 @@ data class MainUiState(
 @HiltViewModel
 class MainViewModel @Inject constructor(
     settingsRepository: SettingsRepository,
-    shareInbox: ShareInbox,
+    private val shareInbox: ShareInbox,
 ) : ViewModel() {
 
     /**
@@ -31,6 +31,21 @@ class MainViewModel @Inject constructor(
      * the chat to the front when the share lands while the user is elsewhere.
      */
     val pendingShare: StateFlow<SharedText?> = shareInbox.pending
+
+    /**
+     * Puts a file from the workspace browser in front of the model.
+     *
+     * The composer is filled, not sent: the user adds what they actually want to
+     * know ("summarise this", "cut pages 2-4") and presses send, so an accidental
+     * tap never spends a request.
+     */
+    fun askAbout(path: String) {
+        shareInbox.offer(
+            subject = "Workspace file",
+            text = "In my workspace the file `$path` exists. Look at it with the file tools, " +
+                "tell me what it is and what is worth knowing about it. Do not change it unless I ask.",
+        )
+    }
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()

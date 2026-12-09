@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -86,6 +87,7 @@ import com.personalaiagent.ui.util.appErrorText
 @Composable
 fun WorkspaceScreen(
     onBack: () -> Unit,
+    onAskAi: (String) -> Unit = {},
     viewModel: WorkspaceViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -343,10 +345,12 @@ fun WorkspaceScreen(
                             items(visible, key = { it.path }) { entry ->
                                 EntryRow(
                                     entry = entry,
+                                    generated = entry.path in state.generated,
                                     onOpen = {
                                         if (entry.isDirectory) viewModel.openFolder(entry) else viewModel.openFile(entry)
                                     },
                                     onDelete = { viewModel.requestDelete(entry) },
+                                    onAskAi = { onAskAi(entry.path) },
                                 )
                             }
                         }
@@ -485,8 +489,10 @@ fun WorkspaceScreen(
 @Composable
 private fun EntryRow(
     entry: WorkspaceEntry,
+    generated: Boolean,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
+    onAskAi: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -513,13 +519,20 @@ private fun EntryRow(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                text = entry.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = entry.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (generated) {
+                    Spacer(Modifier.width(6.dp))
+                    Tag(text = stringResource(R.string.workspace_generated), color = BrandCyan)
+                }
+            }
             Text(
                 text = if (entry.isDirectory) {
                     stringResource(R.string.workspace_folder_name)
@@ -529,6 +542,15 @@ private fun EntryRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        if (!entry.isDirectory) {
+            IconButton(onClick = onAskAi) {
+                Icon(
+                    Icons.Rounded.AutoAwesome,
+                    contentDescription = stringResource(R.string.workspace_ask_ai),
+                    tint = BrandCyan,
+                )
+            }
         }
         IconButton(onClick = onDelete) {
             Icon(

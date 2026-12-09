@@ -280,7 +280,13 @@ fun AppNavHost(
                 }
 
                 composable(Routes.WORKSPACE) {
-                    WorkspaceScreen(onBack = { navController.popBackStack() })
+                    WorkspaceScreen(
+                        onBack = { navController.popBackStack() },
+                        onAskAi = { path ->
+                            mainViewModel.askAbout(path)
+                            navController.navigate(Routes.CHAT) { launchSingleTop = true }
+                        },
+                    )
                 }
 
                 composable(Routes.TEAM) {

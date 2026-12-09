@@ -180,6 +180,7 @@ docs/PHASE20.md                          reading an APK on the phone: binary man
 docs/APK-AGENT-STUDY.md                  reading the user's APK Agent app and what was (and was not) merged
 docs/PHASE21.md                          resources.arsc and dex class summaries: what a resource or a class really is
 docs/PHASE22.md                          a new APK on the phone: resource patch, zip repack, v2/v3 signing, installer
+docs/PHASE23.md                          the whole Dalvik opcode table, and a class disassembled to smali
 ```
 
 ## Security model (summary)
@@ -325,3 +326,7 @@ repacks the zip, `apk_sign` signs with APK Signature Scheme v2/v3 through `apksi
 certificate written as DER in the app itself), and `apk_install` hands the result to the system
 installer — a visible install, never a silent one. 30 tools. Editing code (smali → dex) is not claimed
 and is written down as the next step.
+
+[`docs/PHASE23.md`](docs/PHASE23.md) adds the read half of code work: the full Dalvik opcode table and a
+disassembler that prints a class the way baksmali does (`apk_smali`, 31 tools). Assembling smali back
+into dex is the one piece still missing, and every description says so instead of implying otherwise.

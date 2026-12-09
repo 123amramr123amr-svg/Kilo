@@ -116,7 +116,7 @@ object SmaliDisassembler {
         val decoded = ArrayList<Decoded>()
         var pc = 0
         while (pc + 1 < bytes.size) {
-            val unit = tables.u16(bytes, pc)
+            val unit = tables.u16(pc)
             val opcode = unit and 0xff
             if (opcode == 0 && (unit ushr 8) != 0) {
                 val skip = payloadUnits(unit, bytes, pc)

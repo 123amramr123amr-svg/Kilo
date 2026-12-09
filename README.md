@@ -322,7 +322,7 @@ builds class summaries — superclass, fields, method signatures — from the de
 and `apk_resources` expose them (27 tools). Bytecode is still not disassembled, and the report says so.
 
 [`docs/PHASE22.md`](docs/PHASE22.md) turns reading into producing: `apk_patch` edits a text resource and
-repacks the zip, `apk_sign` signs with APK Signature Scheme v2/v3 through `apksig` (with an X.509
+repacks the zip, `apk_sign` signs with JAR v1 plus APK Signature Scheme v2/v3 through `apksig` (with an X.509
 certificate written as DER in the app itself), and `apk_install` hands the result to the system
 installer — a visible install, never a silent one. 30 tools. Editing code (smali → dex) is not claimed
 and is written down as the next step.

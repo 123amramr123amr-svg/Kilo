@@ -78,7 +78,15 @@ apk_patch  →  apk_sign  →  apk_install
 
 | البند | القيمة |
 |---|---|
-| البناء | يُملأ بعد CI |
-| الاختبارات | يُملأ بعد CI |
-| CI | يُملأ بعد CI |
-| APK | يُملأ بعد CI |
+| البناء | `:app:assembleDebug` ✅ |
+| الاختبارات | **345 ناجح، 0 فاشل** (كانوا 330 قبل المرحلتين) |
+| CI | [`48318991631`](https://github.com/123amramr123amr-svg/Kilo/actions/runs/48318991631) — success عند `d280bc8` |
+| APK | `personal-ai-agent-debug.apk` — **20,106,235 بايت** |
+
+### اللي اتصادف واحنا بنبني
+
+- `val class` في Kotlin كلمة محجوزة، و`out.size` على `ByteArrayOutputStream` لازم `size()`.
+- DER: تاريخ انتهاء سنة 2056 مكتوب بصيغة `UTCTime` (سنتين) بيتقرأ **1956** → الشهادة منتهية →
+  كل توقيع يفشل. الحل: `GeneralizedTime` لأي سنة خارج 1950–2049.
+- `apksig` بيرفض APK من غير `META-INF/MANIFEST.MF` لو ما قدرش يقرأ `minSdk` من المانيفست،
+  فالتوقيع بقى **v1 + v2 + v3**.

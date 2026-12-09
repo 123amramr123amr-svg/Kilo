@@ -54,26 +54,32 @@ class RunTeamUseCaseTest {
     @Test
     fun `roles run in order and each one receives the previous output`() = runTest {
         val client = RoleAwareClient(
-            answers = mapOf(
-                "m-research" to listOf(ChatChunk.Delta("RESEARCH NOTES"), ChatChunk.Completed),
-                "m-analyse" to listOf(ChatChunk.Delta("THE PLAN"), ChatChunk.Completed),
-                "m-build" to listOf(ChatChunk.Delta("THE DELIVERY"), ChatChunk.Completed),
+            answers = emptyMap(),
+            answersInOrder = listOf(
+                listOf(ChatChunk.Delta("RESEARCH NOTES"), ChatChunk.Completed),
+                listOf(ChatChunk.Delta("THE PLAN"), ChatChunk.Completed),
+                listOf(ChatChunk.Delta("THE DELIVERY"), ChatChunk.Completed),
             ),
         )
         val repository = team(
-            testRole("r1", "Researcher", "m-research", position = 0),
-            testRole("r2", "Analyst", "m-analyse", position = 1),
-            testRole("r3", "Builder", "m-build", position = 2),
+            testRole("r1", "Researcher", "m-one", position = 0),
+            testRole("r2", "Analyst", "m-one", position = 1),
+            testRole("r3", "Builder", "m-one", position = 2),
         )
 
         val events = pipeline(repository, client).invoke(null, "Build me a thing").toList()
 
-        // The order is the roles' order, not the map's or the provider's.
-        assertEquals(
-            listOf("m-research", "m-analyse", "m-build"),
-            client.requests.map { it.modelId },
+        // One model, three stages: what changes between requests is the brief.
+        assertEquals(3, client.requests.size)
+        assertTrue(
+            "every stage runs on the team's one model",
+            client.requests.all { it.modelId == "m-one" },
         )
-        // Everything the earlier role produced travels to the next one.
+        val briefs = client.requests.map { request -> request.messages.first().content }
+        assertTrue(briefs[0].contains("Researcher"))
+        assertTrue(briefs[1].contains("Analyst"))
+        assertTrue(briefs[2].contains("Builder"))
+        // Everything the earlier role produced travels to the next stage.
         assertTrue(client.requests[1].messages.joinToString { it.content }.contains("RESEARCH NOTES"))
         assertTrue(client.requests[2].messages.joinToString { it.content }.contains("THE PLAN"))
         // …and the last role's text is what lands in the conversation.
@@ -147,7 +153,9 @@ class RunTeamUseCaseTest {
             answers = mapOf(
                 "m-one" to listOf(ChatChunk.Delta("FIRST PART"), ChatChunk.Completed),
             ),
-            failOnModel = "m-two",
+            // The team shares one model now, so the failure is staged on the second
+            // stage rather than on a second model id.
+            failOnCall = 2,
             failure = AppError.Auth,
         )
         val repository = team(

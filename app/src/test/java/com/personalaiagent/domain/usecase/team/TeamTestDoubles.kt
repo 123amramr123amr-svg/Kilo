@@ -90,7 +90,11 @@ class FakeTeamRepository(
  */
 class RoleAwareClient(
     private val answers: Map<String, List<ChatChunk>>,
+    /** Answers handed out in call order, for a team that shares one model. */
+    private val answersInOrder: List<List<ChatChunk>> = emptyList(),
     private val failOnModel: String? = null,
+    /** Fails the nth call (1-based), which is how a shared-model pipeline stages a failure. */
+    private val failOnCall: Int? = null,
     private val failure: AppError = AppError.Auth,
 ) : ProviderClient {
 
@@ -99,7 +103,9 @@ class RoleAwareClient(
     override fun stream(request: ChatRequest): Flow<ChatChunk> = flow {
         requests += request
         if (request.modelId == failOnModel) throw ProviderException(failure)
-        val chunks = answers[request.modelId]
+        if (failOnCall == requests.size) throw ProviderException(failure)
+        val chunks = answersInOrder.getOrNull(requests.size - 1)
+            ?: answers[request.modelId]
             ?: listOf(ChatChunk.Delta("answer from ${request.modelId}"), ChatChunk.Completed)
         chunks.forEach { emit(it) }
     }

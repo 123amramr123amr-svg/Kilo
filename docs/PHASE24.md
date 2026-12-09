@@ -113,9 +113,9 @@ roles.forEachIndexed { index, role -> runRole(role, modelRole, index, ...) }
 
 | البند | القيمة |
 |---|---|
-| الاختبارات | __TESTS__ |
-| CI | __CI__ |
-| APK | __APK__ |
+| الاختبارات | **362** (0 فاشل) — 17 اختبار جديد |
+| CI | `48373265325` (commit `3dc2fe2`) — **success** |
+| APK | `personal-ai-agent-debug.apk` — **20,193,439 بايت** |
 | الأدوات | 31 (بدون تغيير) |
 
 ## الحدود (بصراحة)

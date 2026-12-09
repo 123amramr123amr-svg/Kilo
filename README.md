@@ -27,8 +27,9 @@ The APK is rebuilt and re-published by CI on every push to this branch. It is a
 **debug-signed** build and it contains **no API keys** — you add your own provider key
 inside the app, where it is encrypted with the Android Keystore.
 
-Verified in CI: build **success**, unit tests **147/147 passing** (see
-[`docs/VERIFICATION.md`](docs/VERIFICATION.md)).
+Verified in CI: build **success**, unit tests **362/362 passing**
+(run [`48373265325`](https://github.com/123amramr123amr-svg/Kilo/actions/runs/48373265325)).
+[`docs/VERIFICATION.md`](docs/VERIFICATION.md) keeps the phase-1 log.
 
 ## Feature highlights
 

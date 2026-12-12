@@ -4,8 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.personalaiagent.core.AppError
 import com.personalaiagent.core.Outcome
+import com.personalaiagent.core.DeckProgress
+import com.personalaiagent.core.Flashcard
 import com.personalaiagent.core.FlashcardDeck
 import com.personalaiagent.core.FlashcardDecks
+import com.personalaiagent.core.Rating
+import com.personalaiagent.core.StudySchedule
 import com.personalaiagent.domain.repository.WorkspaceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -22,6 +26,8 @@ data class DeckEntry(
     val path: String,
     val name: String,
     val deck: FlashcardDeck,
+    /** The schedule read from `<deck>.progress.json`; empty means nothing reviewed. */
+    val progress: DeckProgress = DeckProgress(),
 )
 
 data class FlashcardsUiState(
@@ -68,19 +74,50 @@ class FlashcardsViewModel @Inject constructor(
                 return@launch
             }
             val entries = (list as Outcome.Success).value
-                .filter { !it.isDirectory && it.name.endsWith(".json", ignoreCase = true) }
+                .filter {
+                    !it.isDirectory &&
+                        it.name.endsWith(".json", ignoreCase = true) &&
+                        !it.name.endsWith(".progress.json", ignoreCase = true)
+                }
                 .sortedBy { it.name.lowercase() }
             val decks = entries.mapNotNull { entry ->
                 val file = workspaceRepository.read(entry.path, MAX_DECK_BYTES)
                 val text = (file as? Outcome.Success)?.value?.content ?: return@mapNotNull null
                 val deck = FlashcardDecks.parse(text) ?: return@mapNotNull null
+                val saved = workspaceRepository.read(StudySchedule.progressPath(entry.path), MAX_DECK_BYTES)
+                val progress = (saved as? Outcome.Success)
+                    ?.let { StudySchedule.decode(it.value.content) }
+                    ?: DeckProgress()
                 DeckEntry(
                     path = entry.path,
                     name = entry.name.substringBeforeLast('.'),
                     deck = deck.copy(title = deck.title.ifBlank { entry.name.substringBeforeLast('.') }),
+                    progress = progress,
                 )
             }
             _uiState.update { it.copy(isLoading = false, decks = decks) }
+        }
+    }
+
+    /**
+     * Records one answer and writes the deck's schedule next to it.
+     *
+     * The write happens immediately: a phone is closed mid-session all the time, and
+     * losing "I knew this" because the app was backgrounded would make the schedule
+     * a lie about what the user actually recalled.
+     */
+    fun rate(entry: DeckEntry, card: Flashcard, rating: Rating) {
+        val now = System.currentTimeMillis()
+        val updated = StudySchedule.withReview(entry.progress, card, rating, now)
+        _uiState.update { state ->
+            state.copy(
+                decks = state.decks.map { if (it.path == entry.path) it.copy(progress = updated) else it },
+            )
+        }
+        viewModelScope.launch {
+            val path = StudySchedule.progressPath(entry.path)
+            val result = workspaceRepository.write(path, StudySchedule.encode(updated))
+            if (result is Outcome.Failure) messages.send(FlashcardsMessage.Failed(result.error))
         }
     }
 

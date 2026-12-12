@@ -738,6 +738,17 @@
     <string name="pdf_error_generic">تعذّرت قراءة ملف PDF ده.</string>
     <string name="pdf_open">استوديو PDF</string>
     <string name="pdf_open_body">اقصص صفحات، ادمج ملفين، واستخرج النص</string>
+    <string name="flashcards_interval_tomorrow">بكرة</string>
+    <string name="flashcards_interval_days">%1$d يوم</string>
+    <string name="flashcards_due_summary">%1$d بطاقة · %2$d مستحقة</string>
+    <string name="flashcards_caught_up">%1$d بطاقة · كله متابَع</string>
+    <string name="flashcards_cram">تدريب</string>
+    <string name="flashcards_cram_done">انتهى التدريب. الجدول لم يتغيّر.</string>
+    <string name="flashcards_nothing_due_title">مفيش حاجة مستحقة النهاردة</string>
+    <string name="flashcards_nothing_due_body">المجموعة دي ملهاش مراجعة قادمة بعد.</string>
+    <string name="flashcards_next_due">البطاقة الجاية ترجع بعد %1$s.</string>
+    <string name="flashcards_review_anyway">راجع على أي حال</string>
+    <string name="flashcards_done_next">المراجعة الجاية بعد %1$s.</string>
     <string name="flashcards_title">استوديو البطاقات</string>
     <string name="flashcards_subtitle">بطاقات مكتوبة في مساحة عملك، تُراجع بطاقة واحدة في كل مرة</string>
     <string name="flashcards_card_count">%1$d بطاقة</string>

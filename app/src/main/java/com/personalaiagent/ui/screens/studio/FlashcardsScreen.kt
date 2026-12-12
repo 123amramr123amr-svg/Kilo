@@ -57,6 +57,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalaiagent.R
 import com.personalaiagent.core.Flashcard
+import com.personalaiagent.core.Rating
+import com.personalaiagent.core.StudySchedule
 import com.personalaiagent.core.FlashcardDeck
 import com.personalaiagent.ui.components.BrandTopBar
 import com.personalaiagent.ui.components.EmptyState
@@ -67,6 +69,7 @@ import com.personalaiagent.ui.components.SectionCard
 import com.personalaiagent.ui.components.Tag
 import com.personalaiagent.ui.theme.BrandCyan
 import com.personalaiagent.ui.theme.BrandSuccess
+import com.personalaiagent.ui.theme.BrandWarning
 import com.personalaiagent.ui.util.appErrorText
 
 /**
@@ -143,6 +146,7 @@ fun FlashcardsScreen(
                 state.isLoading -> LoadingState(stringResource(R.string.state_loading))
                 deck != null -> StudySession(
                     entry = deck,
+                    onRate = { card, rating -> viewModel.rate(deck, card, rating) },
                     onExport = { viewModel.exportCsv(deck) },
                 )
                 state.decks.isEmpty() -> Column(
@@ -219,8 +223,17 @@ private fun DeckRow(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                val due = StudySchedule.dueIndices(
+                    entry.deck.cards,
+                    entry.progress,
+                    System.currentTimeMillis(),
+                ).size
                 Text(
-                    text = stringResource(R.string.flashcards_card_count, entry.deck.cards.size),
+                    text = if (due > 0) {
+                        stringResource(R.string.flashcards_due_summary, entry.deck.cards.size, due)
+                    } else {
+                        stringResource(R.string.flashcards_caught_up, entry.deck.cards.size)
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -237,15 +250,30 @@ private fun DeckRow(
 @Composable
 private fun StudySession(
     entry: DeckEntry,
+    onRate: (Flashcard, Rating) -> Unit,
     onExport: () -> Unit,
 ) {
-    // The queue is per session: "again" re-appends, "good"/"easy" retire the card.
-    var queue by remember(entry.path) { mutableStateOf(entry.deck.cards) }
-    var known by remember(entry.path) { mutableIntStateOf(0) }
+    val now = remember(entry.path) { System.currentTimeMillis() }
+    // The queue is fixed when the session opens: rating a card must not reshuffle
+    // the cards under the user's finger.
+    val dueAtOpen = remember(entry.path) {
+        StudySchedule.dueIndices(entry.deck.cards, entry.progress, now).map { entry.deck.cards[it] }
+    }
+    var cram by remember(entry.path) { mutableStateOf(false) }
+    var queue by remember(entry.path) { mutableStateOf(dueAtOpen) }
+    var answered by remember(entry.path) { mutableIntStateOf(0) }
     var revealed by remember(entry.path) { mutableStateOf(false) }
     var hintShown by remember(entry.path) { mutableStateOf(false) }
     val total = entry.deck.cards.size
     val current: Flashcard? = queue.firstOrNull()
+
+    fun answer(card: Flashcard, rating: Rating) {
+        queue = if (rating == Rating.AGAIN) queue.drop(1) + card else queue.drop(1)
+        if (!cram) onRate(card, rating)
+        if (rating != Rating.AGAIN) answered += 1
+        revealed = false
+        hintShown = false
+    }
 
     Column(
         modifier = Modifier
@@ -260,18 +288,70 @@ private fun StudySession(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            Tag(
-                text = stringResource(R.string.flashcards_progress, known, total),
-                color = BrandCyan,
-            )
+            if (cram) {
+                Tag(text = stringResource(R.string.flashcards_cram), color = BrandWarning)
+            } else {
+                Tag(
+                    text = stringResource(R.string.flashcards_progress, answered, total),
+                    color = BrandCyan,
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         LinearProgressIndicator(
-            progress = { if (total == 0) 0f else known.toFloat() / total },
+            progress = {
+                val done = if (cram) total - queue.size else answered
+                if (total == 0) 0f else done.coerceIn(0, total).toFloat() / total
+            },
             modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
             color = BrandSuccess,
         )
         Spacer(Modifier.height(16.dp))
+
+        if (current == null && !cram && dueAtOpen.isEmpty()) {
+            // Nothing due: say when the deck comes back, and offer practice that
+            // does not touch the schedule.
+            val next = StudySchedule.nextDueAt(entry.deck.cards, entry.progress, now)
+            SectionCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = BrandSuccess)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.flashcards_nothing_due_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (next == null) {
+                            stringResource(R.string.flashcards_nothing_due_body)
+                        } else {
+                            stringResource(
+                                R.string.flashcards_next_due,
+                                intervalLabel(((next - now) / DAY_MILLIS).toInt().coerceAtLeast(1)),
+                            )
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GhostButton(
+                            text = stringResource(R.string.flashcards_review_anyway),
+                            onClick = {
+                                cram = true
+                                queue = entry.deck.cards
+                            },
+                        )
+                        GhostButton(
+                            text = stringResource(R.string.flashcards_export),
+                            onClick = onExport,
+                            icon = Icons.Rounded.Download,
+                        )
+                    }
+                }
+            }
+            return@Column
+        }
 
         if (current == null) {
             SectionCard(modifier = Modifier.fillMaxWidth()) {
@@ -284,7 +364,27 @@ private fun StudySession(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = stringResource(R.string.flashcards_done_body, known, total),
+                        text = if (cram) {
+                            stringResource(R.string.flashcards_cram_done)
+                        } else {
+                            val next = StudySchedule.nextDueAt(
+                                entry.deck.cards,
+                                entry.progress,
+                                System.currentTimeMillis(),
+                            )
+                            if (next == null) {
+                                stringResource(R.string.flashcards_done_body, answered, total)
+                            } else {
+                                stringResource(
+                                    R.string.flashcards_done_next,
+                                    intervalLabel(
+                                        ((next - System.currentTimeMillis()) / DAY_MILLIS)
+                                            .toInt()
+                                            .coerceAtLeast(1),
+                                    ),
+                                )
+                            }
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -293,8 +393,12 @@ private fun StudySession(
                         GhostButton(
                             text = stringResource(R.string.flashcards_again),
                             onClick = {
-                                queue = entry.deck.cards
-                                known = 0
+                                queue = StudySchedule.dueIndices(
+                                    entry.deck.cards,
+                                    entry.progress,
+                                    System.currentTimeMillis(),
+                                ).map { entry.deck.cards[it] }
+                                answered = 0
                                 revealed = false
                                 hintShown = false
                             },
@@ -374,37 +478,31 @@ private fun StudySession(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GhostButton(
                     text = stringResource(R.string.flashcards_rate_again),
-                    onClick = {
-                        queue = queue.drop(1) + current
-                        revealed = false
-                        hintShown = false
-                    },
+                    onClick = { answer(current, Rating.AGAIN) },
                     modifier = Modifier.weight(1f),
                 )
                 GhostButton(
                     text = stringResource(R.string.flashcards_rate_good),
-                    onClick = {
-                        queue = queue.drop(1)
-                        known += 1
-                        revealed = false
-                        hintShown = false
-                    },
+                    onClick = { answer(current, Rating.GOOD) },
                     modifier = Modifier.weight(1f),
                 )
                 GhostButton(
                     text = stringResource(R.string.flashcards_rate_easy),
-                    onClick = {
-                        queue = queue.drop(1)
-                        known += 1
-                        revealed = false
-                        hintShown = false
-                    },
+                    onClick = { answer(current, Rating.EASY) },
                     modifier = Modifier.weight(1f),
                 )
             }
         }
     }
 }
+
+private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
+
+/** "tomorrow" / "in 6 days", in the user's language rather than English inside Arabic. */
+@Composable
+private fun intervalLabel(days: Int): String =
+    if (days <= 1) stringResource(R.string.flashcards_interval_tomorrow)
+    else stringResource(R.string.flashcards_interval_days, days)
 
 /**
  * A place to try a small HTML/JS page before keeping it.

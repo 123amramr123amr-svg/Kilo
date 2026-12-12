@@ -738,6 +738,17 @@
     <string name="pdf_error_generic">Could not read that PDF.</string>
     <string name="pdf_open">PDF Studio</string>
     <string name="pdf_open_body">Cut pages, merge two files, and extract the text</string>
+    <string name="flashcards_interval_tomorrow">tomorrow</string>
+    <string name="flashcards_interval_days">%1$d days</string>
+    <string name="flashcards_due_summary">%1$d cards · %2$d due</string>
+    <string name="flashcards_caught_up">%1$d cards · all caught up</string>
+    <string name="flashcards_cram">Practice</string>
+    <string name="flashcards_cram_done">Practice finished. The schedule was not changed.</string>
+    <string name="flashcards_nothing_due_title">Nothing due today</string>
+    <string name="flashcards_nothing_due_body">This deck has no upcoming review yet.</string>
+    <string name="flashcards_next_due">The next card comes back in %1$s.</string>
+    <string name="flashcards_review_anyway">Review anyway</string>
+    <string name="flashcards_done_next">Next review in %1$s.</string>
     <string name="flashcards_title">Flashcard studio</string>
     <string name="flashcards_subtitle">Decks written in your workspace, studied one card at a time</string>
     <string name="flashcards_card_count">%1$d cards</string>

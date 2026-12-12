@@ -1,5 +1,12 @@
 name: Android CI
 
+# A push and its pull_request fire two runs of the same commit, and both publish
+# the same APK to the same release. Serialise them per branch instead of letting
+# them collide on the release tag.
+concurrency:
+  group: android-ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: false
+
 on:
   push:
     branches: [ main, 'arena/**' ]
@@ -92,9 +99,24 @@ jobs:
               if not os.path.exists(name):
                   continue
               lines = open(name, errors="ignore").read().splitlines()
-              picked = [l for l in lines if re.search(r"(^e: |error: |What went wrong|Could not resolve|Caused by: |FAILED$)", l)]
+              picked = [
+                  l for l in lines
+                  if re.search(r"(^e: |error: |What went wrong|Could not resolve|Caused by: |FAILED$)", l)
+                  # Gradle recovers from these by itself; they are noise, not failures.
+                  and "daemon has terminated unexpectedly" not in l
+                  and "daemon process output" not in l
+              ]
               if picked:
-                  failures.append(f"=== {name} ===\n" + "\n".join(picked[:120]))
+                  # The matched line alone ("What went wrong:") is useless; the
+                  # cause is in the lines right after it, and in the tail when
+                  # Gradle never reaches the compiler.
+                  tail = [l for l in lines[-80:] if l.strip()]
+                  failures.append(
+                      f"=== {name} ===\n"
+                      + "\n".join(picked[:120])
+                      + "\n--- log tail ---\n"
+                      + "\n".join(tail)
+                  )
 
           # 2. Failing unit tests from the JUnit XML results.
           for path in glob.glob("app/build/test-results/testDebugUnitTest/*.xml"):
@@ -117,10 +139,17 @@ jobs:
               text = text.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
               print(f"::{level} title={title}::{text}")
 
-          if failures:
-              emit("error", "Build or test failure", "\n\n".join(failures)[:60000])
-          elif passed or failed:
+          # GitHub cuts an annotation at 4096 characters, so the failing tests
+          # get their own, short annotation instead of being buried after the
+          # Gradle stack trace.
+          tests_only = [f for f in failures if f.startswith("TEST FAILED")]
+          build_only = [f for f in failures if not f.startswith("TEST FAILED")]
+          if passed or failed:
               emit("notice", "Unit tests", f"{passed} passed, {failed} failed")
+          if tests_only:
+              emit("error", "Failing tests", "\n\n".join(tests_only)[:3800])
+          if build_only:
+              emit("error", "Build failure", "\n\n".join(build_only)[:3800])
           PY
 
       - name: Fail the job when the build failed
@@ -158,10 +187,26 @@ jobs:
           TAG="phase1-debug"
           NAME="personal-ai-agent-debug.apk"
           cp "$APK" "$RUNNER_TEMP/$NAME"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RUNNER_TEMP/$NAME" --clobber
-          else
-            gh release create "$TAG" "$RUNNER_TEMP/$NAME" \
-              --title "Personal AI Agent — Phase 1 debug build" \
-              --notes "Sideloadable debug APK for testing phase 1. Debug-signed, no API keys bundled: add your own provider key in the app."
-          fi
+
+          publish() {
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "$RUNNER_TEMP/$NAME" --clobber
+            else
+              gh release create "$TAG" "$RUNNER_TEMP/$NAME" \
+                --title "Personal AI Agent — debug build" \
+                --notes "Sideloadable debug APK. Debug-signed, no API keys bundled: add your own provider key in the app."
+            fi
+          }
+
+          # The release API answers 422 while another run is mid-upload; retry
+          # instead of failing after the APK was built and tested.
+          for attempt in 1 2 3 4; do
+            if publish; then
+              echo "APK published."
+              exit 0
+            fi
+            echo "Publish attempt ${attempt} failed; retrying in $((attempt * 5))s."
+            sleep $((attempt * 5))
+          done
+          echo "::error::Could not publish the APK to release $TAG"
+          exit 1

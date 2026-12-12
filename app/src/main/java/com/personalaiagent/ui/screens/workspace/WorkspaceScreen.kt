@@ -2,6 +2,7 @@ package com.personalaiagent.ui.screens.workspace
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,11 +18,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -30,7 +34,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Workspaces
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -49,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,8 +63,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalaiagent.R
+import com.personalaiagent.core.FileKind
+import com.personalaiagent.core.FileKinds
 import com.personalaiagent.domain.model.WorkspaceEntry
 import com.personalaiagent.ui.components.BrandTopBar
+import com.personalaiagent.ui.components.ChoiceChip
 import com.personalaiagent.ui.components.ConfirmDialog
 import com.personalaiagent.ui.components.EmptyState
 import com.personalaiagent.ui.components.ErrorBanner
@@ -74,12 +81,13 @@ import com.personalaiagent.ui.theme.BrandCyan
 import com.personalaiagent.ui.theme.BrandSuccess
 import com.personalaiagent.ui.theme.BrandWarning
 import com.personalaiagent.ui.theme.LocalBrand
-import com.personalaiagent.ui.util.appErrorText
 import com.personalaiagent.ui.util.Formatters
+import com.personalaiagent.ui.util.appErrorText
 
 @Composable
 fun WorkspaceScreen(
     onBack: () -> Unit,
+    onAskAi: (String) -> Unit = {},
     viewModel: WorkspaceViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -273,18 +281,76 @@ fun WorkspaceScreen(
                             body = stringResource(R.string.workspace_not_connected_body),
                         )
                     } else {
+                        // What is here, at a glance: how much this folder holds, then
+                        // the same listing cut by kind. Counts come from the listing that
+                        // was just read, so a chip never disagrees with the rows.
+                        val files = state.entries.filter { !it.isDirectory }
+                        val totalBytes = files.sumOf { it.size }
+                        var filter by rememberSaveable { mutableStateOf(WorkspaceFilter.ALL) }
+                        val visible = state.entries.filter { it.matches(filter) }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.workspace_summary,
+                                    state.entries.size,
+                                    Formatters.bytes(totalBytes),
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = stringResource(R.string.workspace_summary_files, files.size),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+                        ) {
+                            items(WorkspaceFilter.entries) { option ->
+                                ChoiceChip(
+                                    label = stringResource(
+                                        R.string.workspace_filter_count,
+                                        stringResource(option.label),
+                                        state.entries.count { it.matches(option) },
+                                    ),
+                                    selected = filter == option,
+                                    onClick = { filter = option },
+                                )
+                            }
+                        }
+
+                        if (visible.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.workspace_filter_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                            )
+                        }
+
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            items(state.entries, key = { it.path }) { entry ->
+                            items(visible, key = { it.path }) { entry ->
                                 EntryRow(
                                     entry = entry,
+                                    generated = entry.path in state.generated,
                                     onOpen = {
                                         if (entry.isDirectory) viewModel.openFolder(entry) else viewModel.openFile(entry)
                                     },
                                     onDelete = { viewModel.requestDelete(entry) },
+                                    onAskAi = { onAskAi(entry.path) },
                                 )
                             }
                         }
@@ -423,8 +489,10 @@ fun WorkspaceScreen(
 @Composable
 private fun EntryRow(
     entry: WorkspaceEntry,
+    generated: Boolean,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
+    onAskAi: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -451,13 +519,20 @@ private fun EntryRow(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                text = entry.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = entry.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (generated) {
+                    Spacer(Modifier.width(6.dp))
+                    Tag(text = stringResource(R.string.workspace_generated), color = BrandCyan)
+                }
+            }
             Text(
                 text = if (entry.isDirectory) {
                     stringResource(R.string.workspace_folder_name)
@@ -468,6 +543,15 @@ private fun EntryRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (!entry.isDirectory) {
+            IconButton(onClick = onAskAi) {
+                Icon(
+                    Icons.Rounded.AutoAwesome,
+                    contentDescription = stringResource(R.string.workspace_ask_ai),
+                    tint = BrandCyan,
+                )
+            }
+        }
         IconButton(onClick = onDelete) {
             Icon(
                 Icons.Rounded.DeleteOutline,
@@ -475,5 +559,32 @@ private fun EntryRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/**
+ * The categories a workspace folder is browsed by.
+ *
+ * The buckets themselves live in [FileKinds], so the browser and any other screen
+ * that groups files agree on what counts as a document.
+ */
+private enum class WorkspaceFilter(@StringRes val label: Int) {
+    ALL(R.string.workspace_filter_all),
+    FOLDERS(R.string.workspace_filter_folders),
+    DOCS(R.string.workspace_filter_docs),
+    CODE(R.string.workspace_filter_code),
+    MEDIA(R.string.workspace_filter_media),
+    OTHER(R.string.workspace_filter_other),
+}
+
+private fun WorkspaceEntry.matches(filter: WorkspaceFilter): Boolean {
+    if (filter == WorkspaceFilter.ALL) return true
+    if (isDirectory) return filter == WorkspaceFilter.FOLDERS
+    if (filter == WorkspaceFilter.FOLDERS) return false
+    return when (FileKinds.kindOf(name)) {
+        FileKind.DOC -> filter == WorkspaceFilter.DOCS
+        FileKind.CODE -> filter == WorkspaceFilter.CODE
+        FileKind.MEDIA -> filter == WorkspaceFilter.MEDIA
+        FileKind.OTHER -> filter == WorkspaceFilter.OTHER
     }
 }

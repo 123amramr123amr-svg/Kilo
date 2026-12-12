@@ -122,14 +122,78 @@ interface ModelDao {
     suspend fun clear()
 }
 
+/** Projection used by the history screen: a card needs no full message bodies. */
+data class ConversationSummaryRow(
+    val id: String,
+    val title: String,
+    val updatedAt: Long,
+    val messageCount: Int,
+    val preview: String?,
+    val tokensIn: Int,
+    val tokensOut: Int,
+)
+
 @Dao
 interface ConversationDao {
+
+    /**
+     * Newest first, with the last thing that was said and how many messages the
+     * chat has — all computed by SQLite, so opening the history never loads a
+     * single message body into memory.
+     */
+    @Query(
+        """
+        SELECT c.id AS id,
+               c.title AS title,
+               c.updatedAt AS updatedAt,
+               (SELECT COUNT(*) FROM messages m WHERE m.conversationId = c.id) AS messageCount,
+               (SELECT m.content FROM messages m
+                 WHERE m.conversationId = c.id
+                 ORDER BY m.createdAt DESC, m.id DESC LIMIT 1) AS preview,
+               (SELECT COALESCE(SUM(t.tokensIn), 0) FROM task_runs t
+                 WHERE t.conversationId = c.id) AS tokensIn,
+               (SELECT COALESCE(SUM(t.tokensOut), 0) FROM task_runs t
+                 WHERE t.conversationId = c.id) AS tokensOut
+        FROM conversations c
+        ORDER BY c.updatedAt DESC
+        """,
+    )
+    fun observeSummaries(): Flow<List<ConversationSummaryRow>>
+
+    /** Same rows, filtered by a search term over the title and the messages. */
+    @Query(
+        """
+        SELECT c.id AS id,
+               c.title AS title,
+               c.updatedAt AS updatedAt,
+               (SELECT COUNT(*) FROM messages m WHERE m.conversationId = c.id) AS messageCount,
+               (SELECT m.content FROM messages m
+                 WHERE m.conversationId = c.id
+                 ORDER BY m.createdAt DESC, m.id DESC LIMIT 1) AS preview,
+               (SELECT COALESCE(SUM(t.tokensIn), 0) FROM task_runs t
+                 WHERE t.conversationId = c.id) AS tokensIn,
+               (SELECT COALESCE(SUM(t.tokensOut), 0) FROM task_runs t
+                 WHERE t.conversationId = c.id) AS tokensOut
+        FROM conversations c
+        WHERE c.title LIKE '%' || :query || '%'
+           OR EXISTS (
+                SELECT 1 FROM messages m2
+                 WHERE m2.conversationId = c.id AND m2.content LIKE '%' || :query || '%'
+           )
+        ORDER BY c.updatedAt DESC
+        """,
+    )
+    fun searchSummaries(query: String): Flow<List<ConversationSummaryRow>>
 
     @Query("SELECT * FROM conversations ORDER BY updatedAt DESC LIMIT 1")
     fun observeLatest(): Flow<ConversationEntity?>
 
     @Query("SELECT * FROM conversations ORDER BY createdAt ASC")
     suspend fun getAll(): List<ConversationEntity>
+
+    /** Newest conversations first, for the cross-conversation memory block. */
+    @Query("SELECT * FROM conversations WHERE id != :excludeId ORDER BY updatedAt DESC LIMIT :limit")
+    suspend fun getRecent(excludeId: String, limit: Int): List<ConversationEntity>
 
     @Query("SELECT * FROM conversations WHERE id = :id")
     suspend fun getById(id: String): ConversationEntity?
@@ -190,12 +254,30 @@ interface MessageDao {
         tokenOut: Int?,
     )
 
+    @Query("DELETE FROM messages WHERE id = :id")
+    suspend fun deleteById(id: String)
+
     @Query("DELETE FROM messages")
     suspend fun clear()
 }
 
+/** Tokens spent in one conversation, summed from the execution log. */
+data class TokenUsageRow(val tokensIn: Int, val tokensOut: Int)
+
 @Dao
 interface TaskDao {
+
+    @Query(
+        "SELECT COALESCE(SUM(tokensIn), 0) AS tokensIn, COALESCE(SUM(tokensOut), 0) AS tokensOut " +
+            "FROM task_runs WHERE conversationId = :conversationId",
+    )
+    fun observeConversationTokens(conversationId: String): Flow<TokenUsageRow>
+
+    @Query(
+        "SELECT COALESCE(SUM(tokensIn), 0) AS tokensIn, COALESCE(SUM(tokensOut), 0) AS tokensOut " +
+            "FROM task_runs",
+    )
+    fun observeAllTokens(): Flow<TokenUsageRow>
 
     @Query("SELECT * FROM task_runs ORDER BY startedAt DESC")
     fun observeAll(): Flow<List<TaskRunEntity>>
@@ -251,4 +333,80 @@ interface TaskDao {
 
     @Query("DELETE FROM task_steps")
     suspend fun clearSteps()
+}
+
+@Dao
+interface TeamRoleDao {
+
+    @Query("SELECT * FROM team_roles ORDER BY position ASC, id ASC")
+    fun observeAll(): Flow<List<TeamRoleEntity>>
+
+    @Query("SELECT * FROM team_roles ORDER BY position ASC, id ASC")
+    suspend fun getAll(): List<TeamRoleEntity>
+
+    @Query("SELECT * FROM team_roles WHERE id = :id")
+    suspend fun getById(id: String): TeamRoleEntity?
+
+    @Query("SELECT COUNT(*) FROM team_roles")
+    suspend fun count(): Int
+
+    @Upsert
+    suspend fun upsert(entity: TeamRoleEntity)
+
+    @Query("DELETE FROM team_roles WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("UPDATE team_roles SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: String, enabled: Boolean)
+
+    @Query("UPDATE team_roles SET position = :position WHERE id = :id")
+    suspend fun setPosition(id: String, position: Int)
+
+    @Query("DELETE FROM team_roles")
+    suspend fun clear()
+}
+
+@Dao
+interface PromptDao {
+    @Query("SELECT * FROM prompts ORDER BY createdAt DESC")
+    fun observeAll(): kotlinx.coroutines.flow.Flow<List<PromptEntity>>
+
+    @Query("SELECT * FROM prompts ORDER BY createdAt DESC")
+    suspend fun getAll(): List<PromptEntity>
+
+    @Upsert
+    suspend fun upsert(prompt: PromptEntity)
+
+    @Query("DELETE FROM prompts WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM prompts")
+    suspend fun clear()
+}
+
+@Dao
+interface ScheduleDao {
+    @Query("SELECT * FROM schedules ORDER BY hour ASC, minute ASC")
+    fun observeAll(): kotlinx.coroutines.flow.Flow<List<ScheduleEntity>>
+
+    @Query("SELECT * FROM schedules WHERE id = :id")
+    suspend fun get(id: String): ScheduleEntity?
+
+    @Query("SELECT * FROM schedules WHERE enabled = 1")
+    suspend fun getAllEnabled(): List<ScheduleEntity>
+
+    @Upsert
+    suspend fun upsert(schedule: ScheduleEntity)
+
+    @Query("DELETE FROM schedules WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("UPDATE schedules SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: String, enabled: Boolean)
+
+    @Query("UPDATE schedules SET lastRunAt = :at, lastStatus = :status WHERE id = :id")
+    suspend fun markRun(id: String, at: Long, status: String)
+
+    @Query("DELETE FROM schedules")
+    suspend fun clear()
 }

@@ -10,7 +10,17 @@ import com.personalaiagent.domain.model.TaskStatus
 import com.personalaiagent.domain.model.TaskStepName
 import com.personalaiagent.domain.model.TaskStepStatus
 import com.personalaiagent.domain.usecase.agent.AgentToolExecutor
+import com.personalaiagent.core.Outcome
+import com.personalaiagent.data.remote.ChatRequest
+import com.personalaiagent.data.remote.ProviderClient
+import com.personalaiagent.domain.model.ChatMessage
+import com.personalaiagent.domain.model.RemoteModel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -29,9 +39,11 @@ class SendMessageUseCaseTest {
     private val time = FakeTime()
 
     private fun useCase(
-        client: FakeProviderClient = FakeProviderClient(),
+        client: ProviderClient = FakeProviderClient(),
         provider: com.personalaiagent.domain.model.Provider? = SampleData.provider(),
         model: com.personalaiagent.domain.model.AiModel? = SampleData.model(),
+        vault: com.personalaiagent.domain.usecase.agent.DocumentVault =
+            com.personalaiagent.domain.usecase.agent.DocumentVault(),
     ): SendMessageUseCase {
         if (provider != null) credentials.keys[provider.id] = "sk-test"
         return SendMessageUseCase(
@@ -42,10 +54,15 @@ class SendMessageUseCaseTest {
             taskRepository = taskRepository,
             settingsRepository = settings,
             clients = ProviderClientRouter(client, client),
-            toolExecutor = AgentToolExecutor(FakeWorkspaceRepository(), Json { ignoreUnknownKeys = true }, FakeDeviceControl(), FakeImageGeneration()),
+            toolExecutor = testExecutor(workspace = FakeWorkspaceRepository()),
             json = Json { ignoreUnknownKeys = true },
             time = time,
             ids = ids,
+            skillSource = FakeSkillSource(),
+            documentVault = vault,
+            projectMemory = com.personalaiagent.domain.usecase.agent.ProjectMemory(
+                FakeWorkspaceRepository(),
+            ),
         )
     }
 
@@ -82,9 +99,12 @@ class SendMessageUseCaseTest {
         useCase().invoke(null, "hello", null).toList()
 
         val names = taskRepository.steps.map { it.name }
-        // EXECUTE_TOOL only runs when the agent actually calls a file tool.
-        assertTrue(names.containsAll(TaskStepName.entries - TaskStepName.EXECUTE_TOOL))
-        assertFalse(names.contains(TaskStepName.EXECUTE_TOOL))
+        // Two steps are conditional, not missing: EXECUTE_TOOL only runs when the
+        // agent actually calls a file tool, and TEAM_ROLE only exists in a team
+        // run (the pipeline has its own test).
+        val optional = setOf(TaskStepName.EXECUTE_TOOL, TaskStepName.TEAM_ROLE)
+        assertTrue(names.containsAll(TaskStepName.entries - optional))
+        assertTrue(names.none { it in optional })
         assertTrue(taskRepository.steps.all { it.status == TaskStepStatus.SUCCEEDED })
     }
 
@@ -98,7 +118,10 @@ class SendMessageUseCaseTest {
         assertEquals(ProviderKind.OPENAI_COMPATIBLE, request.kind)
         assertEquals("sk-test", request.apiKey)
         assertEquals(MessageRole.SYSTEM, request.messages.first().role)
-        assertEquals("Be brief", request.messages.first().content)
+        // The configured prompt leads; the standing answer rules follow it (and are
+        // static, so the provider can cache the prefix).
+        assertTrue(request.messages.first().content.startsWith("Be brief"))
+        assertTrue(request.messages.first().content.contains("Answer rules"))
         assertEquals("hello", request.messages.last().content)
     }
 
@@ -122,10 +145,15 @@ class SendMessageUseCaseTest {
             taskRepository = taskRepository,
             settingsRepository = settings,
             clients = ProviderClientRouter(FakeProviderClient(), FakeProviderClient()),
-            toolExecutor = AgentToolExecutor(FakeWorkspaceRepository(), Json { ignoreUnknownKeys = true }, FakeDeviceControl(), FakeImageGeneration()),
+            toolExecutor = testExecutor(workspace = FakeWorkspaceRepository()),
             json = Json { ignoreUnknownKeys = true },
             time = time,
             ids = ids,
+            skillSource = FakeSkillSource(),
+            documentVault = com.personalaiagent.domain.usecase.agent.DocumentVault(),
+            projectMemory = com.personalaiagent.domain.usecase.agent.ProjectMemory(
+                FakeWorkspaceRepository(),
+            ),
         )
         val failed = useCase(null, "hello", null).toList()
             .filterIsInstance<SendMessageEvent.Failed>().single()
@@ -180,4 +208,181 @@ class SendMessageUseCaseTest {
         assertEquals(1, chatRepository.conversations.size)
         assertEquals(4, chatRepository.messages.size)
     }
+
+    @Test
+    fun `a new chat carries context from earlier conversations`() = runTest {
+        // Memory is built from stored messages on the device: no extra request.
+        chatRepository.conversations += com.personalaiagent.domain.model.Conversation(
+            id = "c-old",
+            title = "Cairo trip",
+            createdAt = 500,
+            updatedAt = 900,
+            providerId = "p1",
+            modelId = "p1::gpt-4o",
+        )
+        chatRepository.messages += com.personalaiagent.domain.model.ChatMessage(
+            id = "m-old",
+            conversationId = "c-old",
+            role = MessageRole.USER,
+            content = "I am planning a trip to Cairo in May",
+            createdAt = 501,
+            status = MessageStatus.COMPLETE,
+        )
+
+        val client = FakeProviderClient()
+        useCase(client).invoke(null, "and what about the weather?", null).toList()
+
+        val system = client.requests.single().messages.first { it.role == MessageRole.SYSTEM }
+        assertTrue(system.content.contains("Earlier conversations"))
+        assertTrue(system.content.contains("Cairo"))
+        // The remembered chat stays out of the turn list of the new conversation:
+        // it is background context in the system prompt, not fake turns.
+        assertTrue(
+            client.requests.single().messages
+                .filter { it.role != MessageRole.SYSTEM }
+                .none { it.content.contains("planning a trip") },
+        )
+    }
+
+    @Test
+    fun `a transient failure is retried once and then succeeds`() = runTest {
+        val client = FakeProviderClient(failingCalls = 1)
+        val events = useCase(client).invoke(null, "hello", null).toList()
+
+        assertEquals(2, client.requests.size)
+        assertEquals("Hello", events.filterIsInstance<SendMessageEvent.Completed>().single().fullText)
+    }
+
+    @Test
+    fun `a rejected key is not retried`() = runTest {
+        val client = FakeProviderClient(failure = AppError.Auth)
+        useCase(client).invoke(null, "hello", null).toList()
+        assertEquals(1, client.requests.size)
+    }
+
+    @Test
+    fun `only momentary errors are worth a retry`() {
+        assertTrue(AppError.Network.isTransient())
+        assertTrue(AppError.Timeout.isTransient())
+        assertTrue(AppError.RateLimit().isTransient())
+        assertTrue(AppError.Server(503).isTransient())
+        assertFalse(AppError.Auth.isTransient())
+        assertFalse(AppError.HttpNotFound.isTransient())
+        assertFalse(AppError.Server(400).isTransient())
+        assertFalse(AppError.Parse.isTransient())
+    }
+
+    // ----------------------------------------------------- documents as text
+
+    @Test
+    fun `a document attachment is sent as text, not as an image`() = runTest {
+        val client = FakeProviderClient()
+        val document = com.personalaiagent.domain.model.Attachment(
+            name = "contract.pdf",
+            mimeType = "text/plain",
+            base64 = "",
+            sourceLabel = "contract.pdf · 12 صفحة",
+            text = "--- page 1 ---\nالبند السابع: يحق للطرف الثاني الفسخ بعد إخطار.",
+        )
+
+        useCase(client).invoke(null, "لخّص الملف", null, listOf(document)).toList()
+
+        val userTurn = client.requests.last().messages.last { it.role == MessageRole.USER }
+        assertTrue(userTurn.content.contains("البند السابع"))
+        assertTrue("images must not carry a text document", userTurn.attachments.isEmpty())
+        assertTrue(userTurn.content.contains("contract.pdf"))
+    }
+
+    @Test
+    fun `a follow-up question still has the document in view`() = runTest {
+        val client = FakeProviderClient()
+        val vault = com.personalaiagent.domain.usecase.agent.DocumentVault()
+        val useCase = useCase(client, vault = vault)
+        val document = com.personalaiagent.domain.model.Attachment(
+            name = "contract.pdf",
+            mimeType = "text/plain",
+            base64 = "",
+            text = "البند السابع: الفسخ بعد إخطار 30 يومًا.",
+        )
+
+        useCase.invoke(null, "اقرأ الملف", null, listOf(document)).toList()
+        val conversationId = chatRepository.conversations.first().id
+        useCase.invoke(conversationId, "والبند السابع بيقول إيه؟", null).toList()
+
+        val followUp = client.requests.last().messages.last { it.role == MessageRole.USER }
+        assertTrue(
+            "the document text must still be attached to the follow-up",
+            followUp.content.contains("الفسخ بعد إخطار"),
+        )
+    }
+
+    // ---------------------------------------------- stopped answers and context
+
+    @Test
+    fun `stopping mid-answer keeps the text that was already shown`() = runTest {
+        val client = HangingClient()
+        val job = launch { useCase(client).invoke(null, "tell me a story", null).toList() }
+        client.started.await()
+
+        job.cancel()
+        job.join()
+
+        val assistant = chatRepository.messages.last { it.role == MessageRole.ASSISTANT }
+        assertEquals("Once upon a time", assistant.content)
+        assertEquals(MessageStatus.FAILED, assistant.status)
+    }
+
+    @Test
+    fun `an answer that was stopped is still context for the next request`() = runTest {
+        val conversationId = chatRepository.createConversation(
+            title = "Story",
+            providerId = SampleData.provider().id,
+            modelId = SampleData.model().id,
+        )
+        chatRepository.appendMessage(
+            ChatMessage(
+                id = "user-1",
+                conversationId = conversationId,
+                role = MessageRole.USER,
+                content = "tell me a story",
+                createdAt = 1L,
+                status = MessageStatus.COMPLETE,
+            ),
+        )
+        chatRepository.appendMessage(
+            ChatMessage(
+                id = "assistant-1",
+                conversationId = conversationId,
+                role = MessageRole.ASSISTANT,
+                content = "Once upon a time",
+                createdAt = 2L,
+                status = MessageStatus.FAILED,
+                errorMessage = "cancelled",
+            ),
+        )
+
+        val client = FakeProviderClient(chunks = listOf(ChatChunk.Delta("…and then?"), ChatChunk.Completed))
+        useCase(client).invoke(conversationId, "continue", null).toList()
+
+        val sent = client.requests.first().messages.map { it.content }
+        assertTrue("the partial answer must be resendable", sent.any { it.contains("Once upon a time") })
+        assertFalse("the failed turn must not arrive twice", sent.count { it.contains("Once upon a time") } > 1)
+    }
+}
+
+/** Emits one delta, then never finishes: the user hits stop in between. */
+private class HangingClient : ProviderClient {
+    val started = CompletableDeferred<Unit>()
+
+    override fun stream(request: ChatRequest): Flow<ChatChunk> = flow {
+        emit(ChatChunk.Delta("Once upon a time"))
+        started.complete(Unit)
+        awaitCancellation()
+    }
+
+    override suspend fun fetchModels(
+        provider: com.personalaiagent.domain.model.Provider,
+        apiKey: String,
+        baseUrlOverride: String?,
+    ): Outcome<List<RemoteModel>> = Outcome.Success(emptyList())
 }

@@ -82,6 +82,26 @@ class SettingsRepositoryImpl(
         dataStore.edit { it[KEY_REVIEW_REQUESTS] = enabled }
     }
 
+    override suspend fun setShowAgentActivity(enabled: Boolean) {
+        dataStore.edit { it[KEY_AGENT_ACTIVITY] = enabled }
+    }
+
+    override suspend fun setTeamMode(enabled: Boolean) {
+        dataStore.edit { it[KEY_TEAM_MODE] = enabled }
+    }
+
+    override suspend fun setAutoApproveEdits(enabled: Boolean) {
+        dataStore.edit { it[KEY_AUTO_APPROVE] = enabled }
+    }
+
+    override suspend fun setPlainChat(enabled: Boolean) {
+        dataStore.edit { it[KEY_PLAIN_CHAT] = enabled }
+    }
+
+    override suspend fun setPinnedConversations(ids: Set<String>) {
+        dataStore.edit { prefs -> prefs[KEY_PINNED_CONVERSATIONS] = ids.joinToString(SEPARATOR) }
+    }
+
     override suspend fun clearAll() {
         localeMirror.clear()
         dataStore.edit { it.clear() }
@@ -102,7 +122,16 @@ class SettingsRepositoryImpl(
         workspaceUri = this[KEY_WORKSPACE_URI],
         workspaceName = this[KEY_WORKSPACE_NAME],
         agentFileToolsEnabled = this[KEY_AGENT_TOOLS] ?: true,
-        reviewRequests = this[KEY_REVIEW_REQUESTS] ?: true,
+        reviewRequests = this[KEY_REVIEW_REQUESTS] ?: false,
+        autoApproveEdits = this[KEY_AUTO_APPROVE] ?: false,
+        showAgentActivity = this[KEY_AGENT_ACTIVITY] ?: true,
+        teamMode = this[KEY_TEAM_MODE] ?: false,
+        plainChat = this[KEY_PLAIN_CHAT] ?: false,
+        pinnedConversations = this[KEY_PINNED_CONVERSATIONS]
+            ?.split(SEPARATOR)
+            ?.filter { it.isNotBlank() }
+            ?.toSet()
+            .orEmpty(),
     )
 
     private fun systemLanguageTag(): String =
@@ -120,6 +149,14 @@ class SettingsRepositoryImpl(
         val KEY_WORKSPACE_URI = stringPreferencesKey("workspace_uri")
         val KEY_WORKSPACE_NAME = stringPreferencesKey("workspace_name")
         val KEY_AGENT_TOOLS = booleanPreferencesKey("agent_file_tools")
+        val KEY_AGENT_ACTIVITY = booleanPreferencesKey("agent_activity")
+        val KEY_TEAM_MODE = booleanPreferencesKey("team_mode")
+        val KEY_PLAIN_CHAT = booleanPreferencesKey("plain_chat")
+        val KEY_AUTO_APPROVE = booleanPreferencesKey("auto_approve_edits")
         val KEY_REVIEW_REQUESTS = booleanPreferencesKey("review_requests")
+        val KEY_PINNED_CONVERSATIONS = stringPreferencesKey("pinned_conversations")
+
+        /** Conversation ids are UUIDs: they never contain a newline. */
+        const val SEPARATOR = "\n"
     }
 }

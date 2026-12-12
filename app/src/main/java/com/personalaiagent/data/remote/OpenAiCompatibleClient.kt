@@ -50,8 +50,12 @@ class OpenAiCompatibleClient(
                 http.streamEvents(url, headers, body).collect { event ->
                     when (val chunk = decoder.decode(event)) {
                         is ChatChunk.Delta -> emit(chunk)
+                        is ChatChunk.Reasoning -> emit(chunk)
                         is ChatChunk.Usage -> usage = chunk
                         is ChatChunk.ToolCallChunk -> Unit
+                        // The stop reason is read by the caller; this client only
+                        // forwards text and usage, so nothing to do here.
+                        is ChatChunk.Finished -> Unit
                         ChatChunk.Completed -> Unit
                         null -> Unit
                     }

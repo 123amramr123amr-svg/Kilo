@@ -49,6 +49,9 @@ class AgentRunService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            // The running step is model-generated and can quote the user's own
+            // request; it must not be readable on a locked screen.
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
     }

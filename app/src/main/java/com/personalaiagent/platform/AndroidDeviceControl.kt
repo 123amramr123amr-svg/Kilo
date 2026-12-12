@@ -1,9 +1,12 @@
 package com.personalaiagent.platform
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import com.personalaiagent.core.AppError
 import com.personalaiagent.core.Outcome
 import com.personalaiagent.domain.repository.AppInfo
 import com.personalaiagent.domain.repository.DeviceControl
@@ -95,6 +98,32 @@ class AndroidDeviceControl @Inject constructor(
             if (error == null) Outcome.Success("Searched for \"$text\".") else Outcome.Failure(error)
         }
     }
+
+    override suspend fun installApk(bytes: ByteArray, fileName: String): Outcome<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val directory = java.io.File(context.cacheDir, "updates").apply { mkdirs() }
+                val safeName = fileName.ifBlank { "update.apk" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val file = java.io.File(directory, if (safeName.endsWith(".apk")) safeName else "$safeName.apk")
+                file.writeBytes(bytes)
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.files",
+                    file,
+                )
+                val intent = Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                Outcome.Success(
+                    "Opened the system installer for ${file.name} " +
+                        "(${bytes.size / 1024} KB). The package name and permissions are shown there " +
+                        "before anything is installed.",
+                )
+            }.getOrElse { error ->
+                Outcome.Failure(AppError.Unknown(error.message ?: "install_failed"))
+            }
+        }
 
     override suspend fun shareText(text: String): Outcome<String> {
         val intent = Intent(Intent.ACTION_SEND).apply {

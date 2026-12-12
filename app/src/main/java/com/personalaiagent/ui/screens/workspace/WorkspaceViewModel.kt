@@ -9,6 +9,8 @@ import com.personalaiagent.core.WorkspacePaths
 import com.personalaiagent.domain.model.Workspace
 import com.personalaiagent.domain.model.WorkspaceEntry
 import com.personalaiagent.domain.repository.SettingsRepository
+import com.personalaiagent.domain.usecase.agent.AgentToolCatalog
+import com.personalaiagent.domain.usecase.agent.CheckpointStore
 import com.personalaiagent.domain.repository.WorkspaceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -40,6 +42,14 @@ data class WorkspaceUiState(
     val showNewFile: Boolean = false,
     val showNewFolder: Boolean = false,
     val deleteTarget: WorkspaceEntry? = null,
+    /**
+     * Paths this app wrote, read from the checkpoint store.
+     *
+     * It is provenance from our own records, not a guess from the file's date: the
+     * badge means "the agent produced this", which is exactly what lets the user
+     * tell their own files from generated ones.
+     */
+    val generated: Set<String> = emptySet(),
 ) {
     val isEmpty: Boolean get() = !isLoading && workspace != null && entries.isEmpty()
 }
@@ -56,6 +66,7 @@ sealed interface WorkspaceEvent {
 class WorkspaceViewModel @Inject constructor(
     private val workspaceRepository: WorkspaceRepository,
     private val settingsRepository: SettingsRepository,
+    private val checkpointStore: CheckpointStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(WorkspaceUiState())
@@ -118,9 +129,15 @@ class WorkspaceViewModel @Inject constructor(
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isWorking = true, error = null) }
+            val generated = runCatching {
+                checkpointStore.recent(GENERATED_LOOKBACK)
+                    .filter { it.tool in GENERATED_BY_AGENT }
+                    .map { it.path }
+                    .toSet()
+            }.getOrDefault(emptySet())
             when (val result = workspaceRepository.list(state.currentPath)) {
                 is Outcome.Success -> _uiState.update {
-                    it.copy(isWorking = false, entries = result.value)
+                    it.copy(isWorking = false, entries = result.value, generated = generated)
                 }
                 is Outcome.Failure -> _uiState.update {
                     it.copy(isWorking = false, entries = emptyList(), error = result.error)
@@ -289,5 +306,14 @@ class WorkspaceViewModel @Inject constructor(
             if (current.isEmpty()) trimmed else "$current/$trimmed"
         }
         return WorkspacePaths.normalize(combined)
+    }
+
+    private companion object {
+        const val GENERATED_LOOKBACK = 200
+        val GENERATED_BY_AGENT = setOf(
+            AgentToolCatalog.WRITE_FILE,
+            AgentToolCatalog.APPEND_FILE,
+            AgentToolCatalog.EXPORT_PDF,
+        )
     }
 }

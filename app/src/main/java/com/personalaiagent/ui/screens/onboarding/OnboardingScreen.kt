@@ -39,7 +39,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalaiagent.R
 import com.personalaiagent.domain.model.AppLanguage
-import com.personalaiagent.ui.components.AgentOrb
+import com.personalaiagent.ui.components.AuraMark
 import com.personalaiagent.ui.components.GradientButton
 import com.personalaiagent.ui.theme.BrandCyan
 import com.personalaiagent.ui.theme.BrandPurple
@@ -61,7 +61,7 @@ fun OnboardingScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(12.dp))
-        AgentOrb(size = 150.dp)
+        AuraMark(size = 132.dp, animated = true)
 
         Spacer(Modifier.height(20.dp))
         Text(
@@ -139,6 +139,14 @@ fun OnboardingScreen(
             text = stringResource(R.string.onboarding_terms),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(10.dp))
+        // The credit, on the very first screen the user sees.
+        Text(
+            text = com.personalaiagent.core.AppInfo.BUILT_BY,
+            style = MaterialTheme.typography.labelMedium,
+            color = BrandCyan.copy(alpha = 0.9f),
             textAlign = TextAlign.Center,
         )
     }

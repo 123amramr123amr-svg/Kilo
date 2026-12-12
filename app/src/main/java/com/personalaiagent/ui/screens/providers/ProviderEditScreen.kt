@@ -1,38 +1,41 @@
 package com.personalaiagent.ui.screens.providers
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -60,6 +64,7 @@ import com.personalaiagent.ui.components.InfoBanner
 import com.personalaiagent.ui.components.LoadingState
 import com.personalaiagent.ui.components.SectionCard
 import com.personalaiagent.ui.theme.BrandSuccess
+import com.personalaiagent.ui.util.SecureScreen
 import com.personalaiagent.ui.util.appErrorText
 
 @Composable
@@ -72,6 +77,8 @@ fun ProviderEditScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val savedMessage = stringResource(R.string.providers_saved)
     var showKey by remember { mutableStateOf(false) }
+    // The key can be revealed here; keep it out of screenshots and recents.
+    SecureScreen()
 
     val modelsSavedTemplate = stringResource(R.string.providers_models_saved)
 
@@ -359,9 +366,19 @@ fun ProviderEditScreen(
                 InfoBanner(
                     icon = Icons.Rounded.CheckCircle,
                     title = stringResource(R.string.providers_test_success, count),
-                    body = stringResource(R.string.providers_status_connected),
+                    body = state.testLatencyMs
+                        ?.let { latency -> stringResource(R.string.providers_test_latency, latency) }
+                        ?: stringResource(R.string.providers_status_connected),
                     tint = BrandSuccess,
                 )
+                // What this connection actually does for us — not a claim from the
+                // provider's marketing page: our client lists models, streams answers
+                // and calls tools, and the test just proved the first of the three.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CapabilityTag(stringResource(R.string.providers_cap_stream))
+                    CapabilityTag(stringResource(R.string.providers_cap_tools))
+                    CapabilityTag(stringResource(R.string.providers_cap_models))
+                }
             }
             state.testError?.let { error ->
                 ErrorBanner(message = stringResource(R.string.providers_test_failure, appErrorText(error)))
@@ -459,6 +476,23 @@ fun ProviderEditScreen(
             },
             containerColor = MaterialTheme.colorScheme.surface,
             shape = MaterialTheme.shapes.large,
+        )
+    }
+}
+
+/** A non-interactive pill: one thing this connection is used for. */
+@Composable
+private fun CapabilityTag(label: String) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

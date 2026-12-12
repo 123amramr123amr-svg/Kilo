@@ -17,9 +17,13 @@ class FakeDeviceControl(
 
     val actions = mutableListOf<String>()
 
+    /** Set to make the next device call throw, like a broken OEM intent would. */
+    var throwOnOpen: RuntimeException? = null
+
     override suspend fun launchableApps(limit: Int): List<AppInfo> = apps.take(limit)
 
     override suspend fun openApp(query: String): Outcome<String> {
+        throwOnOpen?.let { throw it }
         val match = apps.firstOrNull { it.label.contains(query, ignoreCase = true) }
             ?: return Outcome.Failure(AppError.Unknown("app_not_found"))
         actions += "open_app:${match.packageName}"
@@ -34,6 +38,11 @@ class FakeDeviceControl(
     override suspend fun webSearch(query: String): Outcome<String> {
         actions += "web_search:$query"
         return Outcome.Success("Searched for \"$query\"")
+    }
+
+    override suspend fun installApk(bytes: ByteArray, fileName: String): Outcome<String> {
+        actions += "install:$fileName:${bytes.size}"
+        return Outcome.Success("Opened the system installer for $fileName")
     }
 
     override suspend fun shareText(text: String): Outcome<String> {

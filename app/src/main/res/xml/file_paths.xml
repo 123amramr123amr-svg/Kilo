@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The only directory the FileProvider exposes: rebuilt APKs waiting for the system
+  installer. Everything else in the app is unreachable through this provider.
+-->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

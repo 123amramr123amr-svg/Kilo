@@ -27,8 +27,8 @@ The APK is rebuilt and re-published by CI on every push to this branch. It is a
 **debug-signed** build and it contains **no API keys** — you add your own provider key
 inside the app, where it is encrypted with the Android Keystore.
 
-Verified in CI: build **success**, unit tests **374/374 passing**
-(run [`48397726140`](https://github.com/123amramr123amr-svg/Kilo/actions/runs/48397726140)).
+Verified in CI: build **success**, unit tests **383/383 passing**
+(run [`48957213923`](https://github.com/123amramr123amr-svg/Kilo/actions/runs/48957213923)).
 [`docs/VERIFICATION.md`](docs/VERIFICATION.md) keeps the phase-1 log.
 
 ## Feature highlights
@@ -184,6 +184,7 @@ docs/PHASE22.md                          a new APK on the phone: resource patch,
 docs/PHASE23.md                          the whole Dalvik opcode table, and a class disassembled to smali
 docs/PHASE24.md                          complete answers after a length cut, one model per team, whole-file writes, flashcards & sandbox
 docs/PHASE25.md                          cutting PDF pages as pages (text stays text), Generated tags, Ask AI from the browser
+docs/PHASE26.md                          flashcards that remember: a spaced-repetition schedule saved beside each deck
 ```
 
 ## Security model (summary)
@@ -356,3 +357,11 @@ The workspace browser now labels files this app wrote with a **Generated** tag (
 store, not guessed from timestamps) and hands any file to the chat with one tap — filling the composer,
 never sending on its own. The same cutter is a tool (`pdf_pages`, 32 tools), so "cut pages 2-4 of
 report.pdf" is a sentence you can send, not a menu you have to find.
+
+[`docs/PHASE26.md`](docs/PHASE26.md) makes the flashcards remember. Each deck keeps a schedule in
+`flashcards/<name>.progress.json`: **again** brings the card back today and lowers the ease, **good**
+grows 1 → 3 → interval × ease, **easy** grows faster and raises it, with an ease floor of 1.3, a
+ceiling of 3.0 and a 365-day cap. The deck row says how many cards are due, a quiet day says when the
+deck comes back instead of showing an empty session, and **review anyway** practises without touching
+the schedule. Everything is written per answer, so closing the app mid-session cannot lose what you
+recalled.
